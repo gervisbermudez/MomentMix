@@ -16,6 +16,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import type { Phase } from '../../types';
+import { formatHumanDuration } from '../../utils/formatTime';
 import styles from './PlaylistSidebar.module.css';
 
 const DynamicVolumeIcon = ({ volume }: { volume: number }) => {
@@ -283,7 +284,7 @@ export function PlaylistSidebar() {
                               title={
                                 coveragePct >= 100
                                   ? 'Playlist completa: cubre el tiempo límite'
-                                  : `Faltan ${Math.floor(uncoveredSeconds / 60)}m sin pistas`
+                                  : `Faltan ${formatHumanDuration(uncoveredSeconds)} sin pistas`
                               }
                             >
                               {coveragePct >= 100 ? '✓ 100%' : `${coveragePct}%`}

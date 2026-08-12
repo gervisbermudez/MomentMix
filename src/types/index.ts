@@ -52,6 +52,7 @@ export interface AudioActions {
   stopPlayback: () => void;
   addTracks: (phaseId: string, files: File[]) => void;
   playNextPhase: () => void;
+  playPreviousPhase: () => void;
   removePhase: (phaseId: string) => void;
   selectPhase: (phaseId: string) => void;
   setTrackConfig: (phaseId: string, trackId: string, config: { startMinute?: number, maxDuration?: number }) => void;

@@ -152,38 +152,109 @@ export const useStore = create<MomentMixStore>((set, get) => ({
   
   playNextTrack: () => {
     const { phases, currentPhaseId, currentTrackId } = get();
-    if (!currentPhaseId) return;
-
-    const currentPhase = phases.find(p => p.id === currentPhaseId);
-    if (!currentPhase) return;
-
-    const trackIndex = currentPhase.tracks.findIndex(t => t.id === currentTrackId);
-    
-    if (trackIndex === -1 || trackIndex === currentPhase.tracks.length - 1) {
-      set({ currentTrackId: null, playbackStatus: 'IDLE' });
+    if (!currentPhaseId) {
+      const firstPhase = phases.find(p => p.tracks.length > 0);
+      if (firstPhase && firstPhase.tracks.length > 0) {
+        const firstTrack = firstPhase.tracks[0];
+        set({
+          currentPhaseId: firstPhase.id,
+          currentTrackId: firstTrack.id,
+          playbackStatus: 'PLAYING',
+          seekTarget: (firstTrack.startMinute || 0) * 60,
+        });
+      }
       return;
     }
 
-    const nextTrack = currentPhase.tracks[trackIndex + 1];
-    set({ currentTrackId: nextTrack.id, playbackStatus: 'PLAYING', seekTarget: (nextTrack.startMinute || 0) * 60 });
+    const currentPhaseIndex = phases.findIndex(p => p.id === currentPhaseId);
+    if (currentPhaseIndex === -1) return;
+
+    const currentPhase = phases[currentPhaseIndex];
+    const trackIndex = currentPhase.tracks.findIndex(t => t.id === currentTrackId);
+    
+    // Si hay una siguiente pista en la misma fase, reproducirla
+    if (trackIndex !== -1 && trackIndex < currentPhase.tracks.length - 1) {
+      const nextTrack = currentPhase.tracks[trackIndex + 1];
+      set({
+        currentTrackId: nextTrack.id,
+        playbackStatus: 'PLAYING',
+        seekTarget: (nextTrack.startMinute || 0) * 60,
+      });
+      return;
+    }
+
+    // Si es la última pista, avanzar a la siguiente fase con pistas disponibles
+    let nextPhaseWithTracks: typeof phases[number] | null = null;
+    for (let i = currentPhaseIndex + 1; i < phases.length; i++) {
+      if (phases[i].tracks.length > 0) {
+        nextPhaseWithTracks = phases[i];
+        break;
+      }
+    }
+
+    if (nextPhaseWithTracks && nextPhaseWithTracks.tracks.length > 0) {
+      const firstTrack = nextPhaseWithTracks.tracks[0];
+      set({
+        currentPhaseId: nextPhaseWithTracks.id,
+        currentTrackId: firstTrack.id,
+        playbackStatus: 'PLAYING',
+        seekTarget: (firstTrack.startMinute || 0) * 60,
+      });
+    } else {
+      // Fin de todas las fases
+      set({ playbackStatus: 'IDLE' });
+    }
   },
 
   playPreviousTrack: () => {
     const { phases, currentPhaseId, currentTrackId } = get();
     if (!currentPhaseId) return;
 
-    const currentPhase = phases.find(p => p.id === currentPhaseId);
-    if (!currentPhase) return;
+    const currentPhaseIndex = phases.findIndex(p => p.id === currentPhaseId);
+    if (currentPhaseIndex === -1) return;
 
+    const currentPhase = phases[currentPhaseIndex];
     const trackIndex = currentPhase.tracks.findIndex(t => t.id === currentTrackId);
     
-    if (trackIndex <= 0) {
-      set({ currentTrackId: null, playbackStatus: 'IDLE' });
+    // Si hay una pista anterior en la misma fase, reproducirla
+    if (trackIndex > 0) {
+      const prevTrack = currentPhase.tracks[trackIndex - 1];
+      set({
+        currentTrackId: prevTrack.id,
+        playbackStatus: 'PLAYING',
+        seekTarget: (prevTrack.startMinute || 0) * 60,
+      });
       return;
     }
 
-    const prevTrack = currentPhase.tracks[trackIndex - 1];
-    set({ currentTrackId: prevTrack.id, playbackStatus: 'PLAYING', seekTarget: (prevTrack.startMinute || 0) * 60 });
+    // Si es la primera pista, retroceder a la fase anterior con pistas
+    let prevPhaseWithTracks: typeof phases[number] | null = null;
+    for (let i = currentPhaseIndex - 1; i >= 0; i--) {
+      if (phases[i].tracks.length > 0) {
+        prevPhaseWithTracks = phases[i];
+        break;
+      }
+    }
+
+    if (prevPhaseWithTracks && prevPhaseWithTracks.tracks.length > 0) {
+      // Reproducir la ÚLTIMA pista de la fase anterior
+      const lastTrack = prevPhaseWithTracks.tracks[prevPhaseWithTracks.tracks.length - 1];
+      set({
+        currentPhaseId: prevPhaseWithTracks.id,
+        currentTrackId: lastTrack.id,
+        playbackStatus: 'PLAYING',
+        seekTarget: (lastTrack.startMinute || 0) * 60,
+      });
+    } else {
+      // Si estamos en la primera pista de la primera fase, reiniciar la pista actual
+      const currentTrack = currentPhase.tracks[0];
+      if (currentTrack) {
+        set({
+          playbackStatus: 'PLAYING',
+          seekTarget: (currentTrack.startMinute || 0) * 60,
+        });
+      }
+    }
   },
   
   playNextPhase: () => {
@@ -219,12 +290,75 @@ export const useStore = create<MomentMixStore>((set, get) => ({
       seekTarget: (firstTrack.startMinute || 0) * 60,
     });
   },
+
+  playPreviousPhase: () => {
+    const { phases, currentPhaseId } = get();
+    if (!currentPhaseId) return;
+
+    const phaseIndex = phases.findIndex(p => p.id === currentPhaseId);
+    if (phaseIndex === -1) return;
+
+    let prevPhaseWithTracks: typeof phases[number] | null = null;
+    for (let i = phaseIndex - 1; i >= 0; i--) {
+      if (phases[i].tracks.length > 0) {
+        prevPhaseWithTracks = phases[i];
+        break;
+      }
+    }
+
+    if (!prevPhaseWithTracks || prevPhaseWithTracks.tracks.length === 0) return;
+
+    const firstTrack = prevPhaseWithTracks.tracks[0];
+    set({
+      currentPhaseId: prevPhaseWithTracks.id,
+      currentTrackId: firstTrack.id,
+      playbackStatus: 'PLAYING',
+      seekTarget: (firstTrack.startMinute || 0) * 60,
+    });
+  },
   
   pause: () => set({ playbackStatus: 'PAUSED' }),
-  resume: () => set({ playbackStatus: 'PLAYING' }),
+  
+  resume: () => {
+    const { phases, currentPhaseId, currentTrackId, playbackStatus } = get();
+
+    if (playbackStatus === 'PAUSED') {
+      set({ playbackStatus: 'PLAYING' });
+      return;
+    }
+
+    // If IDLE or stopping, find the last active phase/track or fallback to first
+    let targetPhase = phases.find(p => p.id === currentPhaseId);
+    if (!targetPhase && phases.length > 0) {
+      targetPhase = phases.find(p => p.tracks.length > 0) || phases[0];
+    }
+
+    if (!targetPhase || targetPhase.tracks.length === 0) return;
+
+    let targetTrack = targetPhase.tracks.find(t => t.id === currentTrackId);
+    if (!targetTrack) {
+      targetTrack = targetPhase.tracks[0];
+    }
+
+    const startSec = (targetTrack.startMinute || 0) * 60;
+    set({
+      currentPhaseId: targetPhase.id,
+      currentTrackId: targetTrack.id,
+      playbackStatus: 'PLAYING',
+      seekTarget: startSec,
+    });
+  },
   
   stopPlayback: () => {
-    set({ playbackStatus: 'IDLE', currentTrackId: null });
+    const { phases, currentPhaseId, currentTrackId } = get();
+    const currentPhase = phases.find(p => p.id === currentPhaseId);
+    const currentTrack = currentPhase?.tracks.find(t => t.id === currentTrackId);
+    const startSec = currentTrack ? (currentTrack.startMinute || 0) * 60 : 0;
+
+    set({
+      playbackStatus: 'IDLE',
+      seekTarget: startSec,
+    });
   },
 
   triggerFadeOut: (_durationMs: number) => {

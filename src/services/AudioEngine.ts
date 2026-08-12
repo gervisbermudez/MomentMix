@@ -171,7 +171,7 @@ export class AudioEngine {
       }
     }
 
-    // 4. Playback Status (Pause / Resume / FadeOut)
+    // 4. Playback Status (Pause / Resume / Stop IDLE / FadeOut)
     if (this.playbackStatus !== state.playbackStatus) {
       this.playbackStatus = state.playbackStatus;
 
@@ -180,7 +180,21 @@ export class AudioEngine {
         this.currentAudioElement?.pause();
       } else if (this.playbackStatus === 'PLAYING') {
         this.context.resume();
-        this.currentAudioElement?.play();
+        if (this.currentAudioElement) {
+          this.currentAudioElement.play().catch(console.error);
+        } else if (state.currentTrackId) {
+          const track = this.findTrackById(state.phases, state.currentTrackId);
+          if (track) {
+            const startSecond = (track.startMinute || 0) * 60;
+            const trimEnd = track.maxDuration != null ? startSecond + track.maxDuration : null;
+            this.playTrack(track, state.crossfadeDuration, state.seekTarget ?? startSecond, trimEnd);
+          }
+        }
+      } else if (this.playbackStatus === 'IDLE') {
+        if (this.currentAudioElement) {
+          this.currentAudioElement.pause();
+          this.currentAudioElement.currentTime = this.currentStartSecond;
+        }
       } else if (this.playbackStatus === 'FADING_OUT') {
         this.fadeOut(state.crossfadeDuration, false);
       } else if (this.playbackStatus === 'FADING_STOP') {

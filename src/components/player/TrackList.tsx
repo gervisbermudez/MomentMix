@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { AudioEngine } from '../../services/AudioEngine';
 import { TrackTimelineBand } from './TrackTimelineBand';
+import { formatHumanDuration, formatTimeMMSS } from '../../utils/formatTime';
 import styles from './TrackList.module.css';
 
 const EditIcon = () => (
@@ -180,12 +181,12 @@ export const TrackList = () => {
                     <span className={styles.trimBadge} title="Este track tiene un fragmento de reproducción personalizado">
                       {fragmentStart > 0 && (
                         <span className={styles.trimChip}>
-                          ⏵ {Math.floor(fragmentStart / 60)}:{String(Math.round(fragmentStart % 60)).padStart(2, '0')}
+                          ⏵ {formatTimeMMSS(fragmentStart)}
                         </span>
                       )}
                       {track.maxDuration != null && (
                         <span className={styles.trimChip}>
-                          ⏱ {Math.round(track.maxDuration)}s
+                          ⏱ {formatHumanDuration(track.maxDuration)}
                         </span>
                       )}
                     </span>
@@ -241,7 +242,7 @@ export const TrackList = () => {
                     }}
                   />
                   <div className={styles.bandHint}>
-                    Fragmento: {Math.floor(fragmentStart / 60)}:{String(Math.round(fragmentStart % 60)).padStart(2, '0')} – {Math.floor((fragmentStart + fragmentDuration) / 60)}:{String(Math.round((fragmentStart + fragmentDuration) % 60)).padStart(2, '0')} &nbsp;·&nbsp; {Math.round(fragmentDuration)}s de {Math.round(trackDurationSec)}s
+                    Fragmento: {formatTimeMMSS(fragmentStart)} – {formatTimeMMSS(fragmentStart + fragmentDuration)} &nbsp;·&nbsp; {formatHumanDuration(fragmentDuration)} de {formatHumanDuration(trackDurationSec)}
                   </div>
                 </div>
               )}
