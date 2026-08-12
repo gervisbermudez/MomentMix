@@ -1,0 +1,370 @@
+import { create } from 'zustand';
+import type { MomentMixStore, Phase, Track } from '../types';
+
+let currentProjectName: string | null = null;
+
+const saveStateToStorage = (state: MomentMixStore) => {
+  if (!currentProjectName) return;
+  const metadata = {
+    volume: state.volume,
+    crossfadeDuration: state.crossfadeDuration,
+    phases: state.phases.map((p) => ({
+      folderName: p.folderName,
+      volume: p.volume ?? 1.0,
+      maxDurationMinutes: p.maxDurationMinutes,
+      tracks: p.tracks.map((t) => ({ 
+        filename: t.filename, 
+        startMinute: t.startMinute, 
+        maxDuration: t.maxDuration 
+      })),
+    })),
+  };
+  localStorage.setItem(`momentmix_project_${currentProjectName}`, JSON.stringify(metadata));
+};
+
+export const useStore = create<MomentMixStore>((set, get) => ({
+  phases: [],
+  currentPhaseId: null,
+  currentTrackId: null,
+  playbackStatus: 'IDLE',
+  volume: 1.0,
+  crossfadeDuration: 3,
+  seekTarget: null,
+
+  loadPhases: (phases: Phase[], projectName: string) => {
+    currentProjectName = projectName;
+    const savedDataStr = localStorage.getItem(`momentmix_project_${projectName}`);
+    
+    let finalPhases = phases;
+    let initialVolume = 1.0;
+    let initialCrossfade = 3;
+
+    if (savedDataStr) {
+      try {
+        const savedData = JSON.parse(savedDataStr);
+        initialVolume = savedData.volume ?? 1.0;
+        initialCrossfade = savedData.crossfadeDuration ?? 3;
+
+        const orderedPhases: Phase[] = [];
+        for (const savedPhase of savedData.phases) {
+          const originalPhase = phases.find((p) => p.folderName === savedPhase.folderName);
+          if (originalPhase) {
+            const orderedTracks: Track[] = [];
+            for (const savedTrack of savedPhase.tracks) {
+              const trackFilename = typeof savedTrack === 'string' ? savedTrack : savedTrack.filename;
+              const track = originalPhase.tracks.find((t) => t.filename === trackFilename);
+              if (track) {
+                if (typeof savedTrack !== 'string') {
+                  track.startMinute = savedTrack.startMinute;
+                  track.maxDuration = savedTrack.maxDuration;
+                }
+                orderedTracks.push(track);
+              }
+            }
+            const newTracks = originalPhase.tracks.filter(
+              (t) => !savedPhase.tracks.some((st: any) => (typeof st === 'string' ? st === t.filename : st.filename === t.filename))
+            );
+
+            originalPhase.tracks = [...orderedTracks, ...newTracks];
+            originalPhase.volume = savedPhase.volume ?? 1.0;
+            originalPhase.maxDurationMinutes = savedPhase.maxDurationMinutes;
+
+            orderedPhases.push(originalPhase);
+          }
+        }
+
+        const newPhases = phases.filter((p) => !savedData.phases.some((sp: any) => sp.folderName === p.folderName));
+        finalPhases = [...orderedPhases, ...newPhases];
+      } catch (e) {
+        console.error('Error parsing saved metadata', e);
+      }
+    }
+
+    set({ phases: finalPhases, volume: initialVolume, crossfadeDuration: initialCrossfade });
+  },
+  
+  playPhase: (phaseId: string) => {
+    const { phases } = get();
+    const phase = phases.find(p => p.id === phaseId);
+    if (phase && phase.tracks.length > 0) {
+      const firstTrack = phase.tracks[0];
+      set({ 
+        currentPhaseId: phaseId, 
+        currentTrackId: firstTrack.id,
+        playbackStatus: 'PLAYING',
+        seekTarget: (firstTrack.startMinute || 0) * 60
+      });
+    } else {
+      set({ currentPhaseId: phaseId });
+    }
+  },
+  
+  playPhaseAtTime: (phaseId: string, timeInPhaseSeconds: number) => {
+    const { phases } = get();
+    const phase = phases.find(p => p.id === phaseId);
+    if (!phase || phase.tracks.length === 0) {
+      set({ currentPhaseId: phaseId });
+      return;
+    }
+
+    let accumulatedTime = 0;
+    let targetTrack = phase.tracks[0];
+    let timeInTargetTrack = 0;
+
+    for (const track of phase.tracks) {
+      const trackDuration = track.duration || 300; // Fallback to 5 mins if unknown
+      if (accumulatedTime + trackDuration > timeInPhaseSeconds) {
+        targetTrack = track;
+        timeInTargetTrack = timeInPhaseSeconds - accumulatedTime;
+        break;
+      }
+      accumulatedTime += trackDuration;
+      targetTrack = track; // If we exceed, stick to the last track
+      timeInTargetTrack = trackDuration; // At the end of the last track
+    }
+
+    set({
+      currentPhaseId: phaseId,
+      currentTrackId: targetTrack.id,
+      playbackStatus: 'PLAYING',
+      seekTarget: timeInTargetTrack
+    });
+  },
+  
+  playTrack: (phaseId: string, trackId: string) => {
+    const { phases } = get();
+    const phase = phases.find(p => p.id === phaseId);
+    if (phase) {
+      const track = phase.tracks.find(t => t.id === trackId);
+      if (track) {
+        set({
+          currentPhaseId: phaseId,
+          currentTrackId: trackId,
+          playbackStatus: 'PLAYING',
+          seekTarget: (track.startMinute || 0) * 60
+        });
+      }
+    }
+  },
+  
+  playNextTrack: () => {
+    const { phases, currentPhaseId, currentTrackId } = get();
+    if (!currentPhaseId) return;
+
+    const currentPhase = phases.find(p => p.id === currentPhaseId);
+    if (!currentPhase) return;
+
+    const trackIndex = currentPhase.tracks.findIndex(t => t.id === currentTrackId);
+    
+    if (trackIndex === -1 || trackIndex === currentPhase.tracks.length - 1) {
+      set({ currentTrackId: null, playbackStatus: 'IDLE' });
+      return;
+    }
+
+    const nextTrack = currentPhase.tracks[trackIndex + 1];
+    set({ currentTrackId: nextTrack.id, playbackStatus: 'PLAYING', seekTarget: (nextTrack.startMinute || 0) * 60 });
+  },
+
+  playPreviousTrack: () => {
+    const { phases, currentPhaseId, currentTrackId } = get();
+    if (!currentPhaseId) return;
+
+    const currentPhase = phases.find(p => p.id === currentPhaseId);
+    if (!currentPhase) return;
+
+    const trackIndex = currentPhase.tracks.findIndex(t => t.id === currentTrackId);
+    
+    if (trackIndex <= 0) {
+      set({ currentTrackId: null, playbackStatus: 'IDLE' });
+      return;
+    }
+
+    const prevTrack = currentPhase.tracks[trackIndex - 1];
+    set({ currentTrackId: prevTrack.id, playbackStatus: 'PLAYING', seekTarget: (prevTrack.startMinute || 0) * 60 });
+  },
+  
+  playNextPhase: () => {
+    const { phases, currentPhaseId } = get();
+    if (!currentPhaseId) return;
+
+    const phaseIndex = phases.findIndex(p => p.id === currentPhaseId);
+    if (phaseIndex === -1) {
+      set({ currentPhaseId: null, currentTrackId: null, playbackStatus: 'IDLE' });
+      return;
+    }
+
+    // Find the next phase that actually has tracks, skipping empty ones
+    let nextPhaseWithTracks: typeof phases[number] | null = null;
+    for (let i = phaseIndex + 1; i < phases.length; i++) {
+      if (phases[i].tracks.length > 0) {
+        nextPhaseWithTracks = phases[i];
+        break;
+      }
+    }
+
+    if (!nextPhaseWithTracks) {
+      // No more phases with audio — stop playback cleanly
+      set({ currentPhaseId: null, currentTrackId: null, playbackStatus: 'IDLE' });
+      return;
+    }
+
+    const firstTrack = nextPhaseWithTracks.tracks[0];
+    set({
+      currentPhaseId: nextPhaseWithTracks.id,
+      currentTrackId: firstTrack.id,
+      playbackStatus: 'PLAYING',
+      seekTarget: (firstTrack.startMinute || 0) * 60,
+    });
+  },
+  
+  pause: () => set({ playbackStatus: 'PAUSED' }),
+  resume: () => set({ playbackStatus: 'PLAYING' }),
+  
+  stopPlayback: () => {
+    set({ playbackStatus: 'IDLE', currentTrackId: null });
+  },
+
+  triggerFadeOut: (_durationMs: number) => {
+    set({ playbackStatus: 'FADING_OUT' });
+  },
+
+  triggerStopFadeOut: () => {
+    set({ playbackStatus: 'FADING_STOP' });
+  },
+  
+  setVolume: (volume: number) => {
+    set({ volume });
+    saveStateToStorage(get());
+  },
+  
+  setPhaseVolume: (phaseId: string, volume: number) => {
+    const { phases } = get();
+    const phaseIndex = phases.findIndex(p => p.id === phaseId);
+    if (phaseIndex === -1) return;
+    
+    const newPhases = [...phases];
+    newPhases[phaseIndex] = { ...newPhases[phaseIndex], volume };
+    set({ phases: newPhases });
+    saveStateToStorage(get());
+  },
+
+  setCrossfadeDuration: (seconds: number) => {
+    set({ crossfadeDuration: seconds });
+    saveStateToStorage(get());
+  },
+
+  reorderPhases: (draggedId: string, targetId: string) => {
+    const { phases } = get();
+    const draggedIndex = phases.findIndex(p => p.id === draggedId);
+    const targetIndex = phases.findIndex(p => p.id === targetId);
+    
+    if (draggedIndex === -1 || targetIndex === -1 || draggedIndex === targetIndex) return;
+
+    const newPhases = [...phases];
+    const [draggedPhase] = newPhases.splice(draggedIndex, 1);
+    newPhases.splice(targetIndex, 0, draggedPhase);
+
+    set({ phases: newPhases });
+    saveStateToStorage(get());
+  },
+
+  removeTrack: (phaseId: string, trackId: string) => {
+    const { phases, currentPhaseId, currentTrackId, playbackStatus } = get();
+    const phaseIndex = phases.findIndex(p => p.id === phaseId);
+    if (phaseIndex === -1) return;
+
+    const phase = phases[phaseIndex];
+    const trackIndex = phase.tracks.findIndex(t => t.id === trackId);
+    if (trackIndex === -1) return;
+
+    const newPhases = [...phases];
+    const newPhase = { ...phase, tracks: [...phase.tracks] };
+    newPhase.tracks.splice(trackIndex, 1);
+    newPhases[phaseIndex] = newPhase;
+
+    if (phaseId === currentPhaseId && trackId === currentTrackId) {
+      if (playbackStatus === 'PLAYING') {
+        if (newPhase.tracks.length > trackIndex) {
+          set({ phases: newPhases, currentTrackId: newPhase.tracks[trackIndex].id });
+        } else {
+          set({ phases: newPhases, currentTrackId: null, playbackStatus: 'IDLE' });
+        }
+      } else {
+        set({ phases: newPhases, currentTrackId: null, playbackStatus: 'IDLE' });
+      }
+    } else {
+      set({ phases: newPhases });
+    }
+    saveStateToStorage(get());
+  },
+
+  reorderTracks: (phaseId: string, oldIndex: number, newIndex: number) => {
+    const { phases } = get();
+    const phaseIndex = phases.findIndex(p => p.id === phaseId);
+    if (phaseIndex === -1) return;
+
+    const phase = phases[phaseIndex];
+    if (oldIndex < 0 || oldIndex >= phase.tracks.length || newIndex < 0 || newIndex >= phase.tracks.length) return;
+
+    const newPhases = [...phases];
+    const newPhase = { ...phase, tracks: [...phase.tracks] };
+    const [movedTrack] = newPhase.tracks.splice(oldIndex, 1);
+    newPhase.tracks.splice(newIndex, 0, movedTrack);
+    newPhases[phaseIndex] = newPhase;
+
+    set({ phases: newPhases });
+    saveStateToStorage(get());
+  },
+
+  setPhaseMaxDuration: (phaseId: string, minutes: number | undefined) => {
+    const { phases } = get();
+    const phaseIndex = phases.findIndex(p => p.id === phaseId);
+    if (phaseIndex === -1) return;
+    
+    const newPhases = [...phases];
+    newPhases[phaseIndex] = { ...newPhases[phaseIndex], maxDurationMinutes: minutes };
+    set({ phases: newPhases });
+    saveStateToStorage(get());
+  },
+
+  addTracks: (phaseId: string, files: File[]) => {
+    const { phases } = get();
+    const phaseIndex = phases.findIndex(p => p.id === phaseId);
+    if (phaseIndex === -1) return;
+    
+    const newTracks = files.map(file => ({
+      id: Math.random().toString(36).substr(2, 9),
+      filename: file.name,
+      title: file.name.replace(/\.[^/.]+$/, ""),
+      fileRef: file,
+      status: 'PENDING' as const
+    }));
+
+    const newPhases = [...phases];
+    newPhases[phaseIndex] = { 
+      ...newPhases[phaseIndex], 
+      tracks: [...newPhases[phaseIndex].tracks, ...newTracks] 
+    };
+    
+    set({ phases: newPhases });
+    saveStateToStorage(get());
+  },
+
+  setTrackConfig: (phaseId: string, trackId: string, config: { startMinute?: number, maxDuration?: number }) => {
+    const { phases } = get();
+    const phaseIndex = phases.findIndex(p => p.id === phaseId);
+    if (phaseIndex === -1) return;
+
+    const phase = phases[phaseIndex];
+    const trackIndex = phase.tracks.findIndex(t => t.id === trackId);
+    if (trackIndex === -1) return;
+
+    const newPhases = [...phases];
+    const newPhase = { ...phase, tracks: [...phase.tracks] };
+    newPhase.tracks[trackIndex] = { ...newPhase.tracks[trackIndex], ...config };
+    newPhases[phaseIndex] = newPhase;
+
+    set({ phases: newPhases });
+    saveStateToStorage(get());
+  },
+}));

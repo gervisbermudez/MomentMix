@@ -1,0 +1,122 @@
+/* ── Wrapper: tracks name + progress bar stacked ──────────────────────────── */
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 560px;
+}
+
+/* ── Track name row ─────────────────────────────────────────────────────────── */
+.trackNameRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 2px;
+}
+
+.trackName {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 420px;
+  letter-spacing: 0.01em;
+  transition: color 0.3s ease;
+}
+
+/* Animated music icon — bounces while playing */
+.musicIcon {
+  flex-shrink: 0;
+  color: var(--accent-color);
+  animation: iconBounce 1.4s ease-in-out infinite;
+  filter: drop-shadow(0 0 4px var(--accent-color));
+}
+
+@keyframes iconBounce {
+  0%, 100% { transform: translateY(0px); }
+  50%       { transform: translateY(-3px); }
+}
+
+/* ── Progress row ────────────────────────────────────────────────────────────── */
+.container {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.timeText,
+.timeRemaining {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  min-width: 40px;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+
+.timeRemaining {
+  text-align: right;
+}
+
+/* ── Bar ─────────────────────────────────────────────────────────────────────── */
+.barBackground {
+  flex: 1;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  position: relative;
+  cursor: grab;
+  touch-action: none;
+  /* Expand hit area vertically without changing visual height */
+  padding: 10px 0;
+  margin: -10px 0;
+  /* Keep visual bar centered */
+  display: flex;
+  align-items: center;
+}
+
+.barBackground:active {
+  cursor: grabbing;
+}
+
+.barFill {
+  height: 4px;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent-color), #00ffd5);
+  border-radius: 999px;
+  transform: translateZ(0);
+  will-change: width;
+  box-shadow: 0 0 8px rgba(0, 212, 255, 0.5);
+  pointer-events: none;
+  position: absolute;
+  left: 0;
+}
+
+/* Draggable thumb knob */
+.thumb {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  transform: translate(-50%, -50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 2px var(--accent-color),
+    0 0 8px rgba(0, 212, 255, 0.6);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  pointer-events: none;
+  will-change: left;
+}
+
+.barBackground:hover .thumb,
+.barBackground:active .thumb {
+  transform: translate(-50%, -50%) scale(1.3);
+  box-shadow:
+    0 0 0 2px var(--accent-color),
+    0 0 14px rgba(0, 212, 255, 0.8);
+}

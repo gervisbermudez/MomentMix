@@ -1,0 +1,203 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  grid-column: 1 / -1;
+  position: relative;
+}
+
+.container h2 {
+  margin-top: 0;
+  margin-bottom: 24px;
+  font-size: 1.5rem;
+}
+
+.ruler {
+  height: 20px;
+  position: relative;
+  border-bottom: 1px solid var(--glass-border);
+  margin-bottom: 16px;
+}
+
+.marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--text-muted);
+}
+
+.marker span {
+  position: absolute;
+  top: -18px;
+  left: 4px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.track {
+  display: flex;
+  height: 80px;
+  background: rgba(0,0,0,0.2);
+  border-radius: 8px;
+  overflow: hidden;
+  position: relative;
+}
+
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent-color);
+  z-index: 10;
+  box-shadow: 0 0 10px var(--accent-color);
+  cursor: grab;
+  touch-action: none;
+}
+
+/* Área de toque invisible ampliada — no altera la visual */
+.playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -9px;
+  right: -9px;
+}
+
+/* Arrow en el top — idéntico al original */
+.playhead::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -5px;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 6px solid var(--accent-color);
+}
+
+/* Cursor grabbing durante el arrastre */
+.playheadDragging {
+  cursor: grabbing !important;
+}
+
+/* Tooltip de tiempo flotante sobre la aguja */
+.playheadTooltip {
+  position: absolute;
+  top: -28px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  padding: 3px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 212, 255, 0.4);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  pointer-events: none;
+  user-select: none;
+}
+
+.phaseBlock {
+  height: 100%;
+  background: var(--glass-bg);
+  border-right: 1px solid var(--glass-border);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.phaseBlock:hover {
+  background: var(--glass-bg-hover);
+}
+
+.phaseBlock:last-child {
+  border-right: none;
+}
+
+.phaseBlock.active {
+  background: rgba(0, 212, 255, 0.15);
+  border-bottom: 3px solid var(--accent-color);
+}
+
+.dragging {
+  opacity: 0.4;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.phaseName {
+  font-weight: 500;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.phaseDuration {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  right: -2px; /* Slight overlap */
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  z-index: 10;
+  background: transparent;
+}
+
+.resizeHandle:hover,
+.resizing .resizeHandle {
+  background: rgba(0, 212, 255, 0.5); /* Highlight on hover/drag */
+}
+
+.resizing {
+  opacity: 0.8;
+  border: 1px dashed var(--accent-color);
+}
+
+/* Zona del bloque de fase sin cobertura de pistas de audio */
+.uncoveredZone {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.03) 0px,
+    rgba(255, 255, 255, 0.03) 4px,
+    rgba(0, 0, 0, 0.18) 4px,
+    rgba(0, 0, 0, 0.18) 8px
+  );
+  background-color: rgba(0, 0, 0, 0.25);
+  border-left: 1px dashed rgba(255, 165, 0, 0.5);
+  pointer-events: none;
+  z-index: 2;
+  transition: width 0.3s ease;
+}

@@ -1,0 +1,293 @@
+.sidebarContainer {
+  width: 260px;
+  min-width: 260px;
+  height: 100%;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  border-right: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  padding: 16px;
+  border-bottom: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.headerTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.trackCount {
+  font-size: 0.8rem;
+  color: var(--accent-color);
+  background: rgba(0, 229, 255, 0.1);
+  padding: 4px 8px;
+  border-radius: 12px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+/* Contenedor de metadatos del header (track count + badge) */
+.headerMeta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+/* Badge de cobertura de audio */
+.coverageBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
+  cursor: default;
+  letter-spacing: 0.02em;
+  animation: badgePulse 2.5s ease-in-out infinite;
+}
+
+@keyframes badgePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.75; }
+}
+
+.coverageFull {
+  background: rgba(34, 197, 94, 0.15);
+  color: #22c55e;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  animation: none;
+}
+
+.coverageWarn {
+  background: rgba(251, 146, 60, 0.15);
+  color: #fb923c;
+  border: 1px solid rgba(251, 146, 60, 0.35);
+}
+
+.coverageLow {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.controlsGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.controlRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  background: rgba(0, 0, 0, 0.2);
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.03);
+  transition: border-color 0.2s;
+}
+
+.controlRow:hover {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.controlRow label {
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.limitInput {
+  width: 50px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  color: var(--text-main);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 0.85rem;
+  outline: none;
+  text-align: center;
+  transition: all 0.2s;
+}
+
+.limitInput:focus {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.2);
+}
+
+.volumeWrapper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.volumeSlider {
+  width: 80px;
+  height: 4px;
+  -webkit-appearance: none;
+  background: var(--glass-border);
+  border-radius: 2px;
+  outline: none;
+}
+
+.volumeSlider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-main);
+  cursor: pointer;
+  transition: background 0.2s, transform 0.1s;
+}
+
+.volumeSlider::-webkit-slider-thumb:hover {
+  background: var(--accent-color);
+  transform: scale(1.1);
+}
+
+.trackList {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.trackItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--glass-bg);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: grab;
+  transition: background-color 0.2s, border-color 0.2s;
+  user-select: none;
+}
+
+.trackItem:active {
+  cursor: grabbing;
+}
+
+.trackItem:hover {
+  background: var(--glass-bg-hover);
+}
+
+.trackItem.isPlaying {
+  border-color: var(--accent-color);
+  background: rgba(0, 229, 255, 0.05); /* slightly tinted accent */
+}
+
+.trackItem.isPlaying .trackTitle {
+  color: var(--accent-color);
+  font-weight: 500;
+}
+
+.trackItem.isDragging {
+  opacity: 0.5;
+  border-color: var(--glass-border);
+  z-index: 10;
+}
+
+.trackInfo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.dragHandle {
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  opacity: 0.5;
+}
+
+.trackItem:hover .dragHandle {
+  opacity: 1;
+}
+
+.trackTitle {
+  font-size: 0.85rem;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.deleteButton {
+  background: transparent;
+  color: var(--text-muted);
+  padding: 4px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  opacity: 0;
+}
+
+.playButton {
+  background: transparent;
+  color: var(--text-muted);
+  padding: 4px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  opacity: 0;
+}
+
+.trackItem:hover .deleteButton,
+.trackItem:hover .playButton {
+  opacity: 1;
+}
+
+.playButton:hover {
+  background: rgba(0, 229, 255, 0.1);
+  color: var(--accent-color);
+}
+
+.deleteButton:hover {
+  background: rgba(255, 59, 48, 0.1);
+  color: var(--danger-color);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

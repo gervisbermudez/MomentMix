@@ -1,0 +1,378 @@
+import { useStore } from '../store/useStore';
+import type { Track } from '../types';
+
+// ─── Debug helper ────────────────────────────────────────────────────────────
+const dbg = (...args: unknown[]) => console.log('[AudioEngine]', ...args);
+
+export class AudioEngine {
+  private static instance: AudioEngine;
+  private context: AudioContext;
+  private currentTrackId: string | null = null;
+  private playbackStatus: string = 'IDLE';
+
+  // State for current playing node
+  private currentAudioElement: HTMLAudioElement | null = null;
+  private currentGainNode: GainNode | null = null;
+
+  // State for crossfading out node
+  private previousAudioElement: HTMLAudioElement | null = null;
+  private previousGainNode: GainNode | null = null;
+
+  private globalGainNode: GainNode;
+  private currentVolume: number = 1.0;
+  private currentSeekTarget: number | null = null;
+  private phaseTimerInterval: number | null = null;
+
+  // Trim-end: referencia al ELEMENTO al que se adjuntó el listener
+  // (no currentAudioElement, que puede haber sido reemplazado)
+  private trimEndAudioElement: HTMLAudioElement | null = null;
+  private trimEndHandler: (() => void) | null = null;
+
+  private constructor() {
+    this.context = new (window.AudioContext || (window as any).webkitAudioContext)();
+
+    // Global volume control
+    this.globalGainNode = this.context.createGain();
+    this.globalGainNode.connect(this.context.destination);
+
+    // Subscribe to Zustand store
+    useStore.subscribe((state) => {
+      this.handleStateChange(state);
+    });
+
+    this.startPhaseTimer();
+  }
+
+  // ─── Phase-level max-duration timer ─────────────────────────────────────────
+  private startPhaseTimer() {
+    if (this.phaseTimerInterval) {
+      window.clearInterval(this.phaseTimerInterval);
+    }
+
+    this.phaseTimerInterval = window.setInterval(() => {
+      const state = useStore.getState();
+      if (state.playbackStatus !== 'PLAYING') return;
+
+      const currentPhase = state.phases.find(p => p.id === state.currentPhaseId);
+      if (!currentPhase || !currentPhase.maxDurationMinutes) return;
+
+      let elapsedInPhase = 0;
+      let foundCurrent = false;
+      const engineTime = this.getCurrentTime();
+
+      for (const track of currentPhase.tracks) {
+        // Use effective fragment duration for elapsed calc
+        const effectiveDuration = track.maxDuration != null ? track.maxDuration : (track.duration || 0);
+        if (track.id === state.currentTrackId) {
+          elapsedInPhase += engineTime;
+          foundCurrent = true;
+          break;
+        } else if (!foundCurrent) {
+          elapsedInPhase += effectiveDuration;
+        }
+      }
+
+      if (elapsedInPhase >= currentPhase.maxDurationMinutes * 60) {
+        dbg('Phase max duration reached — advancing to next phase');
+        useStore.getState().playNextPhase();
+      }
+    }, 1000);
+  }
+
+  public static getInstance(): AudioEngine {
+    if (!AudioEngine.instance) {
+      AudioEngine.instance = new AudioEngine();
+    }
+    return AudioEngine.instance;
+  }
+
+  public getCurrentTime(): number {
+    return this.currentAudioElement ? this.currentAudioElement.currentTime : 0;
+  }
+
+  public getDuration(): number {
+    return this.currentAudioElement ? this.currentAudioElement.duration : 0;
+  }
+
+  // ─── Safe seek: only executes after metadata is loaded ──────────────────────
+  public seekTo(time: number): void {
+    const el = this.currentAudioElement;
+    if (!el) return;
+
+    const duration = el.duration;
+    if (!isFinite(duration) || duration === 0) {
+      dbg(`seekTo(${time}): metadata not ready yet — seek deferred`);
+      return;
+    }
+
+    const clamped = Math.min(Math.max(0, time), duration - 0.1);
+    if (clamped !== time) {
+      dbg(`seekTo: clamped ${time}s → ${clamped}s (track duration: ${duration}s)`);
+    }
+    el.currentTime = clamped;
+  }
+
+  // ─── State change handler ────────────────────────────────────────────────────
+  private handleStateChange(state: any) {
+    // 1. Global + Phase Volume
+    const currentPhase = state.phases.find((p: any) => p.id === state.currentPhaseId);
+    const phaseVolume = currentPhase?.volume ?? 1.0;
+    const targetVolume = state.volume * phaseVolume;
+
+    if (this.currentVolume !== targetVolume) {
+      this.currentVolume = targetVolume;
+      this.globalGainNode.gain.setTargetAtTime(targetVolume, this.context.currentTime, 0.1);
+    }
+
+    // 2. Seek target: solo cuando el valor cambia Y el track ya está cargado.
+    //    Después de consumirlo se resetea a null para que seeks repetidos al
+    //    mismo segundo también sean detectados la próxima vez.
+    if (state.seekTarget !== null && state.seekTarget !== this.currentSeekTarget) {
+      this.currentSeekTarget = state.seekTarget;
+      if (this.currentTrackId === state.currentTrackId) {
+        this.seekTo(state.seekTarget);
+        // Reset para permitir seek futuro al mismo tiempo
+        setTimeout(() => useStore.setState({ seekTarget: null }), 0);
+      }
+      // Si cambia el track, seekTarget se consume dentro de playTrack()
+    }
+
+    // 3. Track change → load + crossfade
+    if (this.currentTrackId !== state.currentTrackId) {
+      this.currentTrackId = state.currentTrackId;
+      if (this.currentTrackId) {
+        const track = this.findTrackById(state.phases, this.currentTrackId);
+        if (track) {
+          // Compute trim-end for this track (startSecond + fragmentDuration)
+          const startSecond = (track.startMinute || 0) * 60;
+          const trimEnd = track.maxDuration != null
+            ? startSecond + track.maxDuration
+            : null; // null = play to natural end
+          this.playTrack(track, state.crossfadeDuration, state.seekTarget, trimEnd);
+        }
+      } else {
+        this.stopAll();
+      }
+    }
+
+    // 4. Playback Status (Pause / Resume / FadeOut)
+    if (this.playbackStatus !== state.playbackStatus) {
+      this.playbackStatus = state.playbackStatus;
+
+      if (this.playbackStatus === 'PAUSED') {
+        this.context.suspend();
+        this.currentAudioElement?.pause();
+      } else if (this.playbackStatus === 'PLAYING') {
+        this.context.resume();
+        this.currentAudioElement?.play();
+      } else if (this.playbackStatus === 'FADING_OUT') {
+        this.fadeOut(state.crossfadeDuration, false);
+      } else if (this.playbackStatus === 'FADING_STOP') {
+        this.fadeOut(state.crossfadeDuration, true);
+      }
+    }
+  }
+
+  private findTrackById(phases: any[], trackId: string): Track | null {
+    for (const phase of phases) {
+      const track = phase.tracks.find((t: Track) => t.id === trackId);
+      if (track) return track;
+    }
+    return null;
+  }
+
+  // ─── Core playback with fixed seek timing ───────────────────────────────────
+  /**
+   * Loads a track and starts playback.
+   *
+   * FIX: currentTime is ONLY set inside `canplay` (after metadata + enough
+   * buffer), never synchronously. `audio.play()` is also deferred to that
+   * moment to avoid the race where the browser fires `ended` before seeking.
+   *
+   * @param track         - Track object with fileRef
+   * @param crossfadeDuration - Seconds for crossfade
+   * @param startTime     - Absolute seek target in seconds (from store seekTarget)
+   * @param trimEnd       - Stop and advance when currentTime reaches this value (seconds)
+   */
+  private async playTrack(
+    track: Track,
+    crossfadeDuration: number,
+    startTime: number | null = null,
+    trimEnd: number | null = null,
+  ) {
+    if (this.context.state === 'suspended') {
+      await this.context.resume();
+    }
+
+    const objectUrl = URL.createObjectURL(track.fileRef);
+    const newAudio = new Audio();
+    newAudio.crossOrigin = 'anonymous';
+    newAudio.preload = 'auto';
+
+    dbg(`Loading track "${track.title}" | startTime=${startTime}s | trimEnd=${trimEnd}s`);
+
+    // ── Connect to Web Audio graph BEFORE assigning src ─────────────────────
+    // (createMediaElementSource must happen before play())
+    const newSource = this.context.createMediaElementSource(newAudio);
+    const newGain = this.context.createGain();
+    newSource.connect(newGain);
+    newGain.connect(this.globalGainNode);
+
+    // ── Trim-end handler via timeupdate ────────────────────────────────────
+    // Remove any previous timeupdate listener
+    this.removeTrimEndHandler();
+    this.currentTrimEnd = trimEnd;
+
+    if (trimEnd !== null) {
+      this.trimEndHandler = () => {
+        if (newAudio.currentTime >= trimEnd) {
+          dbg(`Trim-end reached at ${newAudio.currentTime}s (limit: ${trimEnd}s) — advancing track`);
+          this.removeTrimEndHandler();
+          const state = useStore.getState();
+          const currentPhase = state.phases.find(p => p.id === state.currentPhaseId);
+          const isLast = currentPhase?.tracks.at(-1)?.id === track.id;
+          if (isLast) {
+            state.playNextPhase();
+          } else {
+            state.playNextTrack();
+          }
+        }
+      };
+      newAudio.addEventListener('timeupdate', this.trimEndHandler);
+      this.trimEndAudioElement = newAudio; // guardar referencia al elemento correcto
+    }
+
+    // ── ended: natural EOF ─────────────────────────────────────────────────
+    newAudio.addEventListener('ended', () => {
+      dbg(`"ended" fired for track "${track.title}" at currentTime=${newAudio.currentTime}s | duration=${newAudio.duration}s`);
+      this.removeTrimEndHandler();
+      const state = useStore.getState();
+      const currentPhase = state.phases.find(p => p.id === state.currentPhaseId);
+      const isLastTrack = currentPhase && currentPhase.tracks.at(-1)?.id === track.id;
+      if (isLastTrack) {
+        state.playNextPhase();
+      } else {
+        state.playNextTrack();
+      }
+    });
+
+    // ── error ──────────────────────────────────────────────────────────────
+    newAudio.addEventListener('error', (e) => {
+      console.error(`[AudioEngine] "error" on track "${track.title}":`, e, newAudio.error);
+    });
+
+    // ── FIX: Seek + play inside canplay, NOT synchronously ─────────────────
+    const onCanPlay = async () => {
+      newAudio.removeEventListener('canplay', onCanPlay);
+
+      const duration = newAudio.duration;
+      dbg(`"canplay" → duration=${duration}s | requested startTime=${startTime}s`);
+
+      if (startTime !== null && startTime > 0) {
+        if (!isFinite(duration) || duration === 0) {
+          dbg('Duration unknown at canplay — playing from 0 as fallback');
+        } else if (startTime >= duration) {
+          console.warn(
+            `[AudioEngine] startTime (${startTime}s) >= duration (${duration}s) for "${track.title}". Falling back to 0.`,
+          );
+          newAudio.currentTime = 0;
+        } else {
+          const safeStart = Math.min(startTime, duration - 0.1);
+          dbg(`Seeking to ${safeStart}s`);
+          newAudio.currentTime = safeStart;
+        }
+      }
+
+      // Ensure AudioContext is running (it may have been suspended)
+      if (this.context.state === 'suspended') {
+        await this.context.resume();
+      }
+
+      // Apply crossfade-in gain schedule
+      const now = this.context.currentTime;
+      newGain.gain.setValueAtTime(0, now);
+      newGain.gain.linearRampToValueAtTime(1, now + Math.max(crossfadeDuration, 0.01));
+
+      try {
+        await newAudio.play();
+        dbg(`Playback started for "${track.title}"`);
+      } catch (e) {
+        console.error('[AudioEngine] play() rejected:', e);
+      }
+    };
+
+    newAudio.addEventListener('canplay', onCanPlay);
+
+    // ── Swap previous element and schedule crossfade-out ───────────────────
+    if (this.currentAudioElement && this.currentGainNode) {
+      this.previousAudioElement = this.currentAudioElement;
+      this.previousGainNode = this.currentGainNode;
+
+      const now = this.context.currentTime;
+      this.previousGainNode.gain.setValueAtTime(this.previousGainNode.gain.value, now);
+      this.previousGainNode.gain.linearRampToValueAtTime(0, now + crossfadeDuration);
+
+      const prevAudio = this.previousAudioElement;
+      setTimeout(() => {
+        prevAudio.pause();
+        prevAudio.src = '';
+        URL.revokeObjectURL(objectUrl); // Free object URL memory
+      }, crossfadeDuration * 1000);
+    }
+
+    this.currentAudioElement = newAudio;
+    this.currentGainNode = newGain;
+
+    // Gain is set to 0 initially; it will ramp up inside onCanPlay
+    newGain.gain.setValueAtTime(0, this.context.currentTime);
+
+    // Trigger load — canplay will fire when enough data is buffered
+    newAudio.src = objectUrl;
+    newAudio.load();
+  }
+
+  // ─── Trim-end listener cleanup ───────────────────────────────────────────────
+  private removeTrimEndHandler() {
+    if (this.trimEndHandler && this.trimEndAudioElement) {
+      // Quitar el listener del elemento al que fue adjuntado originalmente
+      this.trimEndAudioElement.removeEventListener('timeupdate', this.trimEndHandler);
+    }
+    this.trimEndAudioElement = null;
+    this.trimEndHandler = null;
+  }
+
+  // ─── Fade out (FADING_OUT / FADING_STOP) ────────────────────────────────────
+  private fadeOut(duration: number, stopCompletely: boolean = false) {
+    if (this.currentGainNode && this.currentAudioElement) {
+      this.removeTrimEndHandler();
+      const now = this.context.currentTime;
+      this.currentGainNode.gain.setValueAtTime(this.currentGainNode.gain.value, now);
+      this.currentGainNode.gain.linearRampToValueAtTime(0, now + duration);
+
+      setTimeout(() => {
+        if (stopCompletely) {
+          useStore.getState().stopPlayback();
+          this.stopAll();
+        } else {
+          useStore.getState().playNextTrack();
+        }
+      }, duration * 1000);
+    } else if (stopCompletely) {
+      useStore.getState().stopPlayback();
+      this.stopAll();
+    }
+  }
+
+  // ─── Stop all audio ──────────────────────────────────────────────────────────
+  private stopAll() {
+    this.removeTrimEndHandler();
+    if (this.currentAudioElement) {
+      this.currentAudioElement.pause();
+      this.currentAudioElement.src = '';
+    }
+    if (this.previousAudioElement) {
+      this.previousAudioElement.pause();
+      this.previousAudioElement.src = '';
+    }
+  }
+}
