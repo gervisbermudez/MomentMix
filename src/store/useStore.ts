@@ -109,25 +109,28 @@ export const useStore = create<MomentMixStore>((set, get) => ({
 
     let accumulatedTime = 0;
     let targetTrack = phase.tracks[0];
-    let timeInTargetTrack = 0;
+    let offsetInFragment = 0;
 
     for (const track of phase.tracks) {
-      const trackDuration = track.duration || 300; // Fallback to 5 mins if unknown
+      const trackDuration = track.maxDuration != null ? track.maxDuration : (track.duration || 300);
       if (accumulatedTime + trackDuration > timeInPhaseSeconds) {
         targetTrack = track;
-        timeInTargetTrack = timeInPhaseSeconds - accumulatedTime;
+        offsetInFragment = timeInPhaseSeconds - accumulatedTime;
         break;
       }
       accumulatedTime += trackDuration;
       targetTrack = track; // If we exceed, stick to the last track
-      timeInTargetTrack = trackDuration; // At the end of the last track
+      offsetInFragment = trackDuration; // At the end of the last track
     }
+
+    const startSecond = (targetTrack.startMinute || 0) * 60;
+    const seekTarget = startSecond + offsetInFragment;
 
     set({
       currentPhaseId: phaseId,
       currentTrackId: targetTrack.id,
       playbackStatus: 'PLAYING',
-      seekTarget: timeInTargetTrack
+      seekTarget: seekTarget,
     });
   },
   
@@ -348,6 +351,47 @@ export const useStore = create<MomentMixStore>((set, get) => ({
     
     set({ phases: newPhases });
     saveStateToStorage(get());
+  },
+
+  removePhase: (phaseId: string) => {
+    const { phases, currentPhaseId, playbackStatus } = get();
+    const phaseIndex = phases.findIndex(p => p.id === phaseId);
+    if (phaseIndex === -1) return;
+
+    const newPhases = phases.filter(p => p.id !== phaseId);
+
+    if (phaseId === currentPhaseId) {
+      if (newPhases.length > 0) {
+        const nextPhase = newPhases[Math.min(phaseIndex, newPhases.length - 1)];
+        const firstTrack = nextPhase.tracks[0];
+        set({
+          phases: newPhases,
+          currentPhaseId: nextPhase.id,
+          currentTrackId: firstTrack ? firstTrack.id : null,
+          playbackStatus: firstTrack && playbackStatus === 'PLAYING' ? 'PLAYING' : 'IDLE',
+          seekTarget: firstTrack ? (firstTrack.startMinute || 0) * 60 : null,
+        });
+      } else {
+        set({
+          phases: newPhases,
+          currentPhaseId: null,
+          currentTrackId: null,
+          playbackStatus: 'IDLE',
+          seekTarget: null,
+        });
+      }
+    } else {
+      set({ phases: newPhases });
+    }
+    saveStateToStorage(get());
+  },
+
+  selectPhase: (phaseId: string) => {
+    const { phases } = get();
+    const phase = phases.find(p => p.id === phaseId);
+    if (phase) {
+      set({ currentPhaseId: phaseId });
+    }
   },
 
   setTrackConfig: (phaseId: string, trackId: string, config: { startMinute?: number, maxDuration?: number }) => {

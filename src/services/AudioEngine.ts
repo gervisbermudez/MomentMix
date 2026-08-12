@@ -23,6 +23,10 @@ export class AudioEngine {
   private currentSeekTarget: number | null = null;
   private phaseTimerInterval: number | null = null;
 
+  // Track startSecond and trimEnd for dynamic live config updates
+  private currentStartSecond: number = 0;
+  private currentTrimEnd: number | null = null;
+
   // Trim-end: referencia al ELEMENTO al que se adjuntó el listener
   // (no currentAudioElement, que puede haber sido reemplazado)
   private trimEndAudioElement: HTMLAudioElement | null = null;
@@ -64,7 +68,9 @@ export class AudioEngine {
         // Use effective fragment duration for elapsed calc
         const effectiveDuration = track.maxDuration != null ? track.maxDuration : (track.duration || 0);
         if (track.id === state.currentTrackId) {
-          elapsedInPhase += engineTime;
+          const startSecond = (track.startMinute || 0) * 60;
+          const trackElapsed = Math.min(Math.max(0, engineTime - startSecond), effectiveDuration);
+          elapsedInPhase += trackElapsed;
           foundCurrent = true;
           break;
         } else if (!foundCurrent) {
@@ -153,6 +159,16 @@ export class AudioEngine {
       } else {
         this.stopAll();
       }
+    } else if (this.currentTrackId) {
+      // Track is already playing, but its configuration (startMinute / maxDuration) might have changed
+      const track = this.findTrackById(state.phases, this.currentTrackId);
+      if (track) {
+        const startSecond = (track.startMinute || 0) * 60;
+        const trimEnd = track.maxDuration != null
+          ? startSecond + track.maxDuration
+          : null;
+        this.updateCurrentTrackConfig(track, startSecond, trimEnd);
+      }
     }
 
     // 4. Playback Status (Pause / Resume / FadeOut)
@@ -169,6 +185,53 @@ export class AudioEngine {
         this.fadeOut(state.crossfadeDuration, false);
       } else if (this.playbackStatus === 'FADING_STOP') {
         this.fadeOut(state.crossfadeDuration, true);
+      }
+    }
+  }
+
+  public updateCurrentTrackConfig(track: Track, startSecond: number, trimEnd: number | null) {
+    const configChanged = this.currentStartSecond !== startSecond || this.currentTrimEnd !== trimEnd;
+    if (!configChanged) return;
+
+    dbg(`Track config updated for "${track.title}": start=${startSecond}s, trimEnd=${trimEnd}s`);
+    this.currentStartSecond = startSecond;
+    this.currentTrimEnd = trimEnd;
+
+    if (this.currentAudioElement) {
+      this.removeTrimEndHandler();
+
+      if (trimEnd !== null) {
+        const audioEl = this.currentAudioElement;
+        this.trimEndHandler = () => {
+          if (audioEl.currentTime >= trimEnd) {
+            dbg(`Trim-end reached at ${audioEl.currentTime}s (limit: ${trimEnd}s) — advancing track`);
+            this.removeTrimEndHandler();
+            const state = useStore.getState();
+            const currentPhase = state.phases.find(p => p.id === state.currentPhaseId);
+            const isLast = currentPhase?.tracks.at(-1)?.id === track.id;
+            if (isLast) {
+              state.playNextPhase();
+            } else {
+              state.playNextTrack();
+            }
+          }
+        };
+        audioEl.addEventListener('timeupdate', this.trimEndHandler);
+        this.trimEndAudioElement = audioEl;
+      }
+
+      // If current position is before startSecond, seek to startSecond
+      if (this.currentAudioElement.currentTime < startSecond) {
+        this.seekTo(startSecond);
+      } else if (trimEnd !== null && this.currentAudioElement.currentTime >= trimEnd) {
+        const state = useStore.getState();
+        const currentPhase = state.phases.find(p => p.id === state.currentPhaseId);
+        const isLast = currentPhase?.tracks.at(-1)?.id === track.id;
+        if (isLast) {
+          state.playNextPhase();
+        } else {
+          state.playNextTrack();
+        }
       }
     }
   }
@@ -203,6 +266,9 @@ export class AudioEngine {
     if (this.context.state === 'suspended') {
       await this.context.resume();
     }
+
+    this.currentStartSecond = (track.startMinute || 0) * 60;
+    this.currentTrimEnd = trimEnd;
 
     const objectUrl = URL.createObjectURL(track.fileRef);
     const newAudio = new Audio();

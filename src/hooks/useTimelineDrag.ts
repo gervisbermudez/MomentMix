@@ -5,13 +5,14 @@ import type { Phase } from '../types';
 
 export interface SeekTarget {
   phaseId: string;
+  phaseName: string;
   timeInPhaseSeconds: number;
 }
 
 interface UseTimelineDragOptions {
-  trackRef: React.RefObject<HTMLDivElement>;
-  playheadRef: React.RefObject<HTMLDivElement>;
-  tooltipRef: React.RefObject<HTMLDivElement>;
+  trackRef: React.RefObject<HTMLDivElement | null>;
+  playheadRef: React.RefObject<HTMLDivElement | null>;
+  tooltipRef: React.RefObject<HTMLDivElement | null>;
   totalDuration: number;
   phases: Phase[];
   getPhaseDuration: (phase: Phase) => number;
@@ -23,15 +24,16 @@ interface UseTimelineDragReturn {
   isDraggingRef: React.RefObject<boolean>;
   /** Estado LOCAL (2 renders por drag) — sólo para clases CSS del cursor */
   isDragging: boolean;
-  /** Handler a colocar en onPointerDown del playhead */
+  /** Handler a colocar en onPointerDown del playhead o del contenedor de la línea de tiempo */
   onPlayheadPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onTimelinePointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
 }
 
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
 /** Formatea segundos → "HH:MM:SS" o "MM:SS" */
 function formatTime(seconds: number): string {
-  const s = Math.floor(seconds);
+  const s = Math.max(0, Math.floor(seconds));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
@@ -61,6 +63,7 @@ function resolveSeekTarget(
     if (accumulated + d >= absoluteSeconds) {
       return {
         phaseId: phase.id,
+        phaseName: phase.displayName,
         timeInPhaseSeconds: Math.max(0, absoluteSeconds - accumulated),
       };
     }
@@ -71,6 +74,7 @@ function resolveSeekTarget(
   const lastPhase = phases[phases.length - 1];
   return {
     phaseId: lastPhase.id,
+    phaseName: lastPhase.displayName,
     timeInPhaseSeconds: getPhaseDuration(lastPhase),
   };
 }
@@ -92,47 +96,42 @@ export function useTimelineDrag({
   // State local: 1 render al inicio + 1 al final del drag (sólo para cursor CSS)
   const [isDragging, setIsDragging] = useState(false);
 
-  const onPlayheadPointerDown = useCallback(
+  const startDrag = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       // Solo botón primario (izquierdo) o touch
       if (e.pointerType === 'mouse' && e.button !== 0) return;
 
       e.preventDefault();
-      e.stopPropagation(); // evitar que dispare handlePhaseClick del phaseBlock
+      e.stopPropagation();
 
-      const el = e.currentTarget as HTMLDivElement;
-
-      // Captura el pointer: todos los eventos futuros (incluso fuera del contenedor)
-      // se entregarán a este elemento
+      const el = e.currentTarget;
       el.setPointerCapture(e.pointerId);
 
       isDraggingRef.current = true;
       setIsDragging(true);
 
-      // Deshabilitar user-select en el track para evitar selección de texto
       if (trackRef.current) {
         trackRef.current.style.userSelect = 'none';
       }
 
-      // ── onPointerMove: DOM directo, CERO re-renders ───────────────────────
-      const handlePointerMove = (moveEvent: PointerEvent) => {
-        if (!isDraggingRef.current) return;
+      const updatePositionFromEvent = (clientX: number) => {
         if (!trackRef.current || !playheadRef.current) return;
 
         const rect = trackRef.current.getBoundingClientRect();
-        const rawPct = (moveEvent.clientX - rect.left) / rect.width;
+        const rawPct = (clientX - rect.left) / rect.width;
         const pct = Math.min(1, Math.max(0, rawPct));
 
         // Mover la aguja directamente en el DOM
         playheadRef.current.style.left = `${pct * 100}%`;
 
-        // Actualizar tooltip de tiempo
+        // Actualizar tooltip de tiempo y fase
         if (tooltipRef.current) {
           const absoluteSeconds = pct * totalDuration;
-          tooltipRef.current.textContent = formatTime(absoluteSeconds);
+          const target = resolveSeekTarget(pct, phases, getPhaseDuration, totalDuration);
+          const phaseSuffix = target ? ` · ${target.phaseName}` : '';
+          tooltipRef.current.textContent = `${formatTime(absoluteSeconds)}${phaseSuffix}`;
 
-          // Posicionar el tooltip centrado sobre la aguja, con clamp para no salir
-          const tooltipWidth = tooltipRef.current.offsetWidth;
+          const tooltipWidth = tooltipRef.current.offsetWidth || 80;
           const trackWidth = rect.width;
           const rawLeft = pct * trackWidth - tooltipWidth / 2;
           const clampedLeft = Math.min(
@@ -144,22 +143,26 @@ export function useTimelineDrag({
         }
       };
 
-      // ── onPointerUp: único commit al estado global ────────────────────────
+      // Inmediatamente posicionar al presionar
+      updatePositionFromEvent(e.clientX);
+
+      const handlePointerMove = (moveEvent: PointerEvent) => {
+        if (!isDraggingRef.current) return;
+        updatePositionFromEvent(moveEvent.clientX);
+      };
+
       const handlePointerUp = (upEvent: PointerEvent) => {
         isDraggingRef.current = false;
         setIsDragging(false);
 
-        // Restaurar user-select
         if (trackRef.current) {
           trackRef.current.style.userSelect = '';
         }
 
-        // Ocultar tooltip
         if (tooltipRef.current) {
           tooltipRef.current.style.opacity = '0';
         }
 
-        // Limpiar listeners del elemento capturado
         el.removeEventListener('pointermove', handlePointerMove);
         el.removeEventListener('pointerup', handlePointerUp);
         el.removeEventListener('pointercancel', handlePointerUp);
@@ -172,20 +175,21 @@ export function useTimelineDrag({
 
         const target = resolveSeekTarget(pct, phases, getPhaseDuration, totalDuration);
         if (target) {
-          // Único call al store: dispara seek + posible cambio de fase
           onSeek(target.phaseId, target.timeInPhaseSeconds);
         }
       };
 
-      // Adjuntar listeners al elemento capturado
       el.addEventListener('pointermove', handlePointerMove);
       el.addEventListener('pointerup', handlePointerUp);
       el.addEventListener('pointercancel', handlePointerUp);
     },
-    // totalDuration, phases y getPhaseDuration se leen en el closure de handlePointerUp.
-    // Se incluyen como deps para que el callback siempre cierre sobre valores frescos.
-    [totalDuration, phases, getPhaseDuration, onSeek],
+    [totalDuration, phases, getPhaseDuration, onSeek, trackRef, playheadRef, tooltipRef],
   );
 
-  return { isDraggingRef, isDragging, onPlayheadPointerDown };
+  return {
+    isDraggingRef,
+    isDragging,
+    onPlayheadPointerDown: startDrag,
+    onTimelinePointerDown: startDrag,
+  };
 }

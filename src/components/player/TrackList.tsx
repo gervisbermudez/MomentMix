@@ -83,8 +83,9 @@ export const TrackList = () => {
 
         if (track.id === currentTrackId) {
           foundCurrent = true;
-          const currentTrackDuration = engine.getDuration() || effectiveDuration;
-          remainingTime += Math.max(0, currentTrackDuration - currentTime);
+          const startSecond = (track.startMinute || 0) * 60;
+          const trackElapsed = Math.min(Math.max(0, currentTime - startSecond), effectiveDuration);
+          remainingTime += Math.max(0, effectiveDuration - trackElapsed);
         } else if (foundCurrent) {
           remainingTime += effectiveDuration;
         }

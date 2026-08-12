@@ -35,6 +35,9 @@
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
 .trackItem {
   padding: 12px;

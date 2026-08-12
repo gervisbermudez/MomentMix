@@ -12,19 +12,20 @@ export const Timeline = () => {
   const currentTrackId = useStore(state => state.currentTrackId);
   const playPhaseAtTime = useStore(state => state.playPhaseAtTime);
   const reorderPhases = useStore(state => state.reorderPhases);
+  const removePhase = useStore(state => state.removePhase);
   const setPhaseMaxDuration = useStore(state => state.setPhaseMaxDuration);
   
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [resizingId, setResizingId] = useState<string | null>(null);
   const [resizingDuration, setResizingDuration] = useState<number | null>(null);
 
-  const playheadRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
-  const tooltipRef = useRef<HTMLDivElement>(null);
+  const playheadRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
 
   const getPhaseDuration = (phase: Phase) => {
     if (phase.maxDurationMinutes) return phase.maxDurationMinutes * 60;
-    const trackSum = phase.tracks.reduce((acc, t) => acc + (t.duration || 0), 0);
+    const trackSum = phase.tracks.reduce((acc, t) => acc + (t.maxDuration != null ? t.maxDuration : (t.duration || 0)), 0);
     return trackSum > 0 ? trackSum : 300; // 5 min fallback si está vacía
   };
 
@@ -46,7 +47,7 @@ export const Timeline = () => {
   }, 0) || 1;
 
   // ─── Drag-to-Seek hook ──────────────────────────────────────────────────────
-  const { isDraggingRef, isDragging, onPlayheadPointerDown } = useTimelineDrag({
+  const { isDraggingRef, isDragging, onPlayheadPointerDown, onTimelinePointerDown } = useTimelineDrag({
     trackRef,
     playheadRef,
     tooltipRef,
@@ -96,17 +97,9 @@ export const Timeline = () => {
     window.addEventListener('mouseup', onMouseUp);
   };
 
-  const handlePhaseClick = (e: React.MouseEvent<HTMLDivElement>, phase: Phase) => {
-    if (draggedId || resizingId) return;
-
-    const rect = e.currentTarget.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const percentage = clickX / rect.width;
-    
-    const phaseDurationSeconds = getPhaseDuration(phase);
-    const timeInPhaseSeconds = percentage * phaseDurationSeconds;
-
-    playPhaseAtTime(phase.id, timeInPhaseSeconds);
+  const handleDeletePhase = (e: React.MouseEvent, phase: Phase) => {
+    e.stopPropagation();
+    removePhase(phase.id);
   };
 
   useEffect(() => {
@@ -115,8 +108,6 @@ export const Timeline = () => {
 
     const updatePlayhead = () => {
       // ── Pausa el loop mientras el usuario arrastra ─────────────────────────
-      // No sobreescribir la posición que el drag está controlando.
-      // El loop sigue vivo (sigue llamando rAF) para retomar instantáneamente al soltar.
       if (isDraggingRef.current) {
         animationFrameId = requestAnimationFrame(updatePlayhead);
         return;
@@ -140,7 +131,9 @@ export const Timeline = () => {
       for (const track of currentPhase.tracks) {
         const trackDuration = track.maxDuration != null ? track.maxDuration : (track.duration || 0);
         if (track.id === currentTrackId) {
-          elapsedInPhase += Math.min(engineTime, trackDuration);
+          const startSecond = (track.startMinute || 0) * 60;
+          const trackElapsed = Math.min(Math.max(0, engineTime - startSecond), trackDuration);
+          elapsedInPhase += trackElapsed;
           foundCurrent = true;
           break;
         } else if (!foundCurrent) {
@@ -167,7 +160,7 @@ export const Timeline = () => {
     }
 
     return () => cancelAnimationFrame(animationFrameId);
-  }, [phases, currentPhaseId, currentTrackId, totalDuration]);
+  }, [phases, currentPhaseId, currentTrackId, totalDuration, isDraggingRef]);
 
   // markers every hour (3600 seconds)
   const totalHours = Math.ceil((totalDuration / 60) / 60);
@@ -175,22 +168,38 @@ export const Timeline = () => {
 
   return (
     <div className={styles.container}>
-      <h2>Línea de Tiempo</h2>
-      <div className={styles.ruler}>
+      <div className={styles.headerRow}>
+        <h2>Línea de Tiempo</h2>
+        <span className={styles.headerHelp}>Arrastra la aguja o la línea para buscar (Scrubbing)</span>
+      </div>
+
+      {/* Regla temporal — interactiva para scrubbing */}
+      <div 
+        className={styles.ruler} 
+        onPointerDown={onTimelinePointerDown}
+        title="Arrastra para buscar tiempo (Scrubbing)"
+      >
         {markers.map(time => (
           <div key={time} className={styles.marker} style={{ left: `${(time / totalDuration) * 100}%` }}>
             <span>{Math.floor(time / 3600)}h</span>
           </div>
         ))}
       </div>
-      <div className={styles.track} ref={trackRef}>
-        {/* Playhead — ahora interactivo con drag */}
+
+      {/* Pista principal de bloques */}
+      <div 
+        className={styles.track} 
+        ref={trackRef}
+        onPointerDown={onTimelinePointerDown}
+      >
+        {/* Playhead — interactivo con drag */}
         <div
           ref={playheadRef}
           className={`${styles.playhead} ${isDragging ? styles.playheadDragging : ''}`}
           onPointerDown={onPlayheadPointerDown}
+          title="Aguja de reproducción (Arrastra para buscar)"
         >
-          {/* Tooltip de tiempo flotante — visible sólo durante el drag */}
+          {/* Tooltip de tiempo flotante — visible durante el drag */}
           <div ref={tooltipRef} className={styles.playheadTooltip} />
         </div>
 
@@ -212,12 +221,6 @@ export const Timeline = () => {
               key={phase.id} 
               className={itemClass}
               style={{ width: `${widthPercent}%` }}
-              draggable
-              onDragStart={(e) => {
-                setDraggedId(phase.id);
-                e.dataTransfer.effectAllowed = 'move';
-              }}
-              onDragEnd={() => setDraggedId(null)}
               onDragOver={(e) => {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
@@ -229,12 +232,45 @@ export const Timeline = () => {
                 }
                 setDraggedId(null);
               }}
-              onClick={(e) => handlePhaseClick(e, phase)}
             >
+              {/* Grip para reordenar bloques */}
+              <div 
+                className={styles.reorderHandle}
+                draggable
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  setDraggedId(phase.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragEnd={() => setDraggedId(null)}
+                onPointerDown={(e) => e.stopPropagation()}
+                title="Arrastrar para reordenar bloque"
+              >
+                <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M4 4h2v2H4V4zm6 0h2v2h-2V4zM4 7h2v2H4V7zm6 0h2v2h-2V7zm-6 3h2v2H4v-2zm6 0h2v2h-2v-2z" />
+                </svg>
+              </div>
+
+              {/* Botón para eliminar bloque entero del timeline */}
+              <button
+                type="button"
+                className={styles.deletePhaseBtn}
+                onClick={(e) => handleDeletePhase(e, phase)}
+                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                title={`Eliminar bloque "${phase.displayName}"`}
+              >
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+
               <div className={styles.content}>
                 <span className={styles.phaseName}>{phase.displayName}</span>
                 <span className={styles.phaseDuration}>{formatDuration(phaseDuration)}</span>
               </div>
+
               {/* Zona sin cobertura de audio */}
               {(() => {
                 const covered = getTracksCoverage(phase);
@@ -251,13 +287,17 @@ export const Timeline = () => {
                 }
                 return null;
               })()}
+
+              {/* Handle para redimensionar duración máxima */}
               <div 
                 className={styles.resizeHandle} 
                 onMouseDown={(e) => handleResizeStart(e, phase)}
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
+                title="Arrastrar para ajustar duración"
               />
             </div>
-          )
+          );
         })}
       </div>
     </div>

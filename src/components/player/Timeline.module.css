@@ -8,19 +8,42 @@
   border-radius: 12px;
   grid-column: 1 / -1;
   position: relative;
+  user-select: none;
 }
 
-.container h2 {
-  margin-top: 0;
-  margin-bottom: 24px;
-  font-size: 1.5rem;
+.headerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.headerRow h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.headerHelp {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .ruler {
-  height: 20px;
+  height: 24px;
   position: relative;
   border-bottom: 1px solid var(--glass-border);
-  margin-bottom: 16px;
+  margin-bottom: 12px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.ruler:hover {
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .marker {
@@ -28,6 +51,7 @@
   top: 0;
   bottom: 0;
   border-left: 1px solid var(--text-muted);
+  pointer-events: none;
 }
 
 .marker span {
@@ -36,15 +60,19 @@
   left: 4px;
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .track {
   display: flex;
-  height: 80px;
-  background: rgba(0,0,0,0.2);
+  height: 84px;
+  background: rgba(0, 0, 0, 0.25);
   border-radius: 8px;
   overflow: hidden;
   position: relative;
+  border: 1px solid var(--glass-border);
+  cursor: pointer;
+  touch-action: none;
 }
 
 .playhead {
@@ -53,71 +81,78 @@
   bottom: 0;
   width: 2px;
   background: var(--accent-color);
-  z-index: 10;
-  box-shadow: 0 0 10px var(--accent-color);
+  z-index: 20;
+  box-shadow: 0 0 12px var(--accent-color);
   cursor: grab;
   touch-action: none;
+  pointer-events: auto;
 }
 
-/* Área de toque invisible ampliada — no altera la visual */
+/* Hit area */
 .playhead::before {
   content: '';
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -9px;
-  right: -9px;
+  left: -12px;
+  right: -12px;
+  cursor: grab;
 }
 
-/* Arrow en el top — idéntico al original */
+/* Arrow indicator */
 .playhead::after {
   content: '';
   position: absolute;
   top: 0;
-  left: -5px;
-  border-left: 6px solid transparent;
-  border-right: 6px solid transparent;
-  border-top: 6px solid var(--accent-color);
+  left: -6px;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 7px solid var(--accent-color);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
 }
 
-/* Cursor grabbing durante el arrastre */
 .playheadDragging {
   cursor: grabbing !important;
 }
 
-/* Tooltip de tiempo flotante sobre la aguja */
+.playheadDragging::before {
+  cursor: grabbing !important;
+}
+
+/* Floating timestamp tooltip */
 .playheadTooltip {
   position: absolute;
-  top: -28px;
+  top: -30px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(0, 0, 0, 0.85);
+  background: rgba(10, 10, 15, 0.92);
   color: #fff;
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   white-space: nowrap;
-  padding: 3px 7px;
-  border-radius: 4px;
-  border: 1px solid rgba(0, 212, 255, 0.4);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
   opacity: 0;
   transition: opacity 0.12s ease;
   pointer-events: none;
   user-select: none;
+  z-index: 30;
 }
 
 .phaseBlock {
   height: 100%;
   background: var(--glass-bg);
   border-right: 1px solid var(--glass-border);
-  cursor: pointer;
-  transition: all 0.2s ease;
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+  overflow: hidden;
 }
 
 .phaseBlock:hover {
@@ -129,60 +164,128 @@
 }
 
 .phaseBlock.active {
-  background: rgba(0, 212, 255, 0.15);
+  background: rgba(0, 229, 255, 0.12);
   border-bottom: 3px solid var(--accent-color);
 }
 
 .dragging {
-  opacity: 0.4;
+  opacity: 0.35;
+  border: 1px dashed var(--accent-color);
 }
 
 .content {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 0 8px;
+  gap: 3px;
+  padding: 0 10px;
   text-align: center;
   pointer-events: none;
+  max-width: 100%;
+  z-index: 5;
 }
 
 .phaseName {
-  font-weight: 500;
-  font-size: 0.95rem;
+  font-weight: 600;
+  font-size: 0.9rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
+  color: var(--text-main);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
 }
 
 .phaseDuration {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
+/* Phase reorder handle (top-left) */
+.reorderHandle {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--text-muted);
+  opacity: 0;
+  cursor: grab;
+  z-index: 15;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.35);
+  transition: opacity 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+
+.reorderHandle:hover {
+  opacity: 1;
+  color: var(--accent-color);
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.phaseBlock:hover .reorderHandle {
+  opacity: 0.7;
+}
+
+/* Delete phase block button (top-right) */
+.deletePhaseBtn {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.4);
+  color: var(--text-muted);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  opacity: 0;
+  cursor: pointer;
+  z-index: 15;
+  transition: opacity 0.2s ease, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.phaseBlock:hover .deletePhaseBtn {
+  opacity: 0.85;
+}
+
+.deletePhaseBtn:hover {
+  opacity: 1 !important;
+  background: rgba(255, 59, 48, 0.25);
+  color: var(--danger-color);
+  border-color: rgba(255, 59, 48, 0.4);
+}
+
+/* Resize handle (right edge) */
 .resizeHandle {
   position: absolute;
   top: 0;
-  right: -2px; /* Slight overlap */
+  right: -3px;
   bottom: 0;
   width: 8px;
   cursor: ew-resize;
-  z-index: 10;
+  z-index: 14;
   background: transparent;
 }
 
 .resizeHandle:hover,
 .resizing .resizeHandle {
-  background: rgba(0, 212, 255, 0.5); /* Highlight on hover/drag */
+  background: rgba(0, 229, 255, 0.5);
 }
 
 .resizing {
-  opacity: 0.8;
+  opacity: 0.85;
   border: 1px dashed var(--accent-color);
 }
 
-/* Zona del bloque de fase sin cobertura de pistas de audio */
+/* Zona sin cobertura de audio */
 .uncoveredZone {
   position: absolute;
   top: 0;
@@ -192,10 +295,10 @@
     -45deg,
     rgba(255, 255, 255, 0.03) 0px,
     rgba(255, 255, 255, 0.03) 4px,
-    rgba(0, 0, 0, 0.18) 4px,
-    rgba(0, 0, 0, 0.18) 8px
+    rgba(0, 0, 0, 0.2) 4px,
+    rgba(0, 0, 0, 0.2) 8px
   );
-  background-color: rgba(0, 0, 0, 0.25);
+  background-color: rgba(0, 0, 0, 0.3);
   border-left: 1px dashed rgba(255, 165, 0, 0.5);
   pointer-events: none;
   z-index: 2;

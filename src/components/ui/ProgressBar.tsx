@@ -64,6 +64,11 @@ export const ProgressBar = () => {
   const currentPhase = phases.find(p => p.id === currentPhaseId) ?? null;
   const currentTrack = currentPhase?.tracks.find(t => t.id === currentTrackId) ?? null;
 
+  const currentTrackRef = useRef(currentTrack);
+  currentTrackRef.current = currentTrack;
+  const currentPhaseRef = useRef(currentPhase);
+  currentPhaseRef.current = currentPhase;
+
   // ── rAF loop: reads AudioEngine and writes DOM directly ────────────────────
   useEffect(() => {
     let rafId: number;
@@ -71,14 +76,16 @@ export const ProgressBar = () => {
 
     const update = () => {
       if (!isDraggingRef.current) {
+        const track           = currentTrackRef.current;
         const currentTime     = engine.getCurrentTime();
-        const effectiveDur    = getEffectiveDuration(currentTrack);
+        const effectiveDur    = getEffectiveDuration(track);
         // Fallback: if track has no config yet use engine duration
         const duration        = effectiveDur > 0 ? effectiveDur : (engine.getDuration() || 1);
         // Offset: from startMinute so elapsed is relative to fragment start
-        const startOffset     = (currentTrack?.startMinute ?? 0) * 60;
-        const elapsed         = Math.max(0, currentTime - startOffset);
-        const pct             = Math.min(1, Math.max(0, elapsed / duration));
+        const startOffset     = (track?.startMinute ?? 0) * 60;
+        const rawElapsed      = currentTime - startOffset;
+        const elapsed         = Math.min(duration, Math.max(0, rawElapsed));
+        const pct             = duration > 0 ? Math.min(1, Math.max(0, elapsed / duration)) : 0;
         const remaining       = Math.max(0, duration - elapsed);
 
         if (fillRef.current)      fillRef.current.style.width       = `${pct * 100}%`;
@@ -91,8 +98,7 @@ export const ProgressBar = () => {
 
     update();
     return () => cancelAnimationFrame(rafId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTrack]);
+  }, []);
 
   // Track name: updated via React render (only changes on track switch — not hot path)
   const trackTitle = currentTrack?.title ?? (currentPhase ? currentPhase.displayName : '—');
@@ -115,8 +121,9 @@ export const ProgressBar = () => {
       if (fillRef.current)  fillRef.current.style.width  = `${pct * 100}%`;
       if (thumbRef.current) thumbRef.current.style.left  = `${pct * 100}%`;
 
-      const effectiveDur = getEffectiveDuration(currentTrack);
-      const startOffset  = (currentTrack?.startMinute ?? 0) * 60;
+      const track = currentTrackRef.current;
+      const effectiveDur = getEffectiveDuration(track);
+      const startOffset  = (track?.startMinute ?? 0) * 60;
       const duration     = effectiveDur > 0 ? effectiveDur : (AudioEngine.getInstance().getDuration() || 0);
       const timeInTrack  = pct * duration + startOffset;
 
@@ -140,30 +147,29 @@ export const ProgressBar = () => {
       el.removeEventListener('pointercancel', handleUp);
 
       const result = commit(upEvent.clientX);
-      if (!result || !currentPhaseId) return;
+      const track = currentTrackRef.current;
+      const phase = currentPhaseRef.current;
+      if (!result || !phase || !track || !currentPhaseId) return;
 
       // Find which track in the phase the scrubbed time lands on
-      if (currentPhase) {
-        const effectiveDur = getEffectiveDuration(currentTrack);
-        const startOffset  = (currentTrack?.startMinute ?? 0) * 60;
-        const duration     = effectiveDur > 0 ? effectiveDur : (AudioEngine.getInstance().getDuration() || 0);
-        const timeInFragment = result.pct * duration;
+      const effectiveDur = getEffectiveDuration(track);
+      const duration     = effectiveDur > 0 ? effectiveDur : (AudioEngine.getInstance().getDuration() || 0);
+      const timeInFragment = result.pct * duration;
 
-        // Calculate time within phase: add up preceding tracks' durations
-        let timeBeforeThisTrack = 0;
-        for (const t of currentPhase.tracks) {
-          if (t.id === currentTrackId) break;
-          timeBeforeThisTrack += (t.maxDuration != null ? t.maxDuration : (t.duration || 0));
-        }
-        const timeInPhase = timeBeforeThisTrack + timeInFragment;
-        playPhaseAtTime(currentPhaseId, timeInPhase);
+      // Calculate time within phase: add up preceding tracks' durations
+      let timeBeforeThisTrack = 0;
+      for (const t of phase.tracks) {
+        if (t.id === track.id) break;
+        timeBeforeThisTrack += (t.maxDuration != null ? t.maxDuration : (t.duration || 0));
       }
+      const timeInPhase = timeBeforeThisTrack + timeInFragment;
+      playPhaseAtTime(currentPhaseId, timeInPhase);
     };
 
     el.addEventListener('pointermove', handleMove);
     el.addEventListener('pointerup', handleUp);
     el.addEventListener('pointercancel', handleUp);
-  }, [currentTrack, currentPhase, currentPhaseId, currentTrackId, playPhaseAtTime]);
+  }, [currentPhaseId, playPhaseAtTime]);
 
   return (
     <div className={styles.wrapper}>
