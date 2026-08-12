@@ -13,6 +13,7 @@ export class AudioEngine {
   // State for current playing node
   private currentAudioElement: HTMLAudioElement | null = null;
   private currentGainNode: GainNode | null = null;
+  private currentObjectUrl: string | null = null;
 
   // State for crossfading out node
   private previousAudioElement: HTMLAudioElement | null = null;
@@ -387,6 +388,7 @@ export class AudioEngine {
     if (this.currentAudioElement && this.currentGainNode) {
       this.previousAudioElement = this.currentAudioElement;
       this.previousGainNode = this.currentGainNode;
+      const prevUrl = this.currentObjectUrl;
 
       const now = this.context.currentTime;
       this.previousGainNode.gain.setValueAtTime(this.previousGainNode.gain.value, now);
@@ -395,13 +397,17 @@ export class AudioEngine {
       const prevAudio = this.previousAudioElement;
       setTimeout(() => {
         prevAudio.pause();
-        prevAudio.src = '';
-        URL.revokeObjectURL(objectUrl); // Free object URL memory
+        prevAudio.removeAttribute('src');
+        prevAudio.load();
+        if (prevUrl) {
+          URL.revokeObjectURL(prevUrl); // Free object URL memory of the PREVIOUS track
+        }
       }, crossfadeDuration * 1000);
     }
 
     this.currentAudioElement = newAudio;
     this.currentGainNode = newGain;
+    this.currentObjectUrl = objectUrl;
 
     // Gain is set to 0 initially; it will ramp up inside onCanPlay
     newGain.gain.setValueAtTime(0, this.context.currentTime);
@@ -448,11 +454,18 @@ export class AudioEngine {
     this.removeTrimEndHandler();
     if (this.currentAudioElement) {
       this.currentAudioElement.pause();
-      this.currentAudioElement.src = '';
+      this.currentAudioElement.removeAttribute('src');
+      this.currentAudioElement.load();
+    }
+    if (this.currentObjectUrl) {
+      URL.revokeObjectURL(this.currentObjectUrl);
+      this.currentObjectUrl = null;
     }
     if (this.previousAudioElement) {
       this.previousAudioElement.pause();
-      this.previousAudioElement.src = '';
+      this.previousAudioElement.removeAttribute('src');
+      this.previousAudioElement.load();
     }
+    this.currentTrackId = null;
   }
 }
