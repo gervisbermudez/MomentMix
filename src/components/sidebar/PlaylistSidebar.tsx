@@ -17,6 +17,7 @@ import {
 } from '@dnd-kit/sortable';
 import type { Phase } from '../../types';
 import { formatHumanDuration } from '../../utils/formatTime';
+import { FileSystemService } from '../../services/FileSystemService';
 import styles from './PlaylistSidebar.module.css';
 
 const DynamicVolumeIcon = ({ volume }: { volume: number }) => {
@@ -77,15 +78,29 @@ export function PlaylistSidebar() {
     removePhase,
     setPhaseVolume,
     setPhaseMaxDuration,
-    addTracks,
     exportConfig,
     importConfig,
+    clearPhases,
+    initPhases,
+    addTracks,
   } = useStore();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   // Conjunto de IDs de fases expandidas en el acordeón
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // Si no hay ninguna expandida al inicio, expandir la primera fase
   useEffect(() => {
@@ -200,6 +215,21 @@ export function PlaylistSidebar() {
     reader.readAsText(file);
   };
 
+  const handleRescan = async () => {
+    setIsMenuOpen(false);
+    try {
+      const { phases: loadedPhases, projectName } = await FileSystemService.openProjectDirectory();
+      initPhases(loadedPhases, projectName);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleCloseProject = () => {
+    setIsMenuOpen(false);
+    clearPhases();
+  };
+
   return (
     <div className={styles.sidebarContainer}>
       <div className={styles.topHeader}>
@@ -212,20 +242,69 @@ export function PlaylistSidebar() {
           <h2>Playlists</h2>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button className={styles.headerActionBtn} onClick={handleExport} title="Exportar configuración">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="7 10 12 15 17 10"></polyline>
-              <line x1="12" y1="15" x2="12" y2="3"></line>
-            </svg>
-          </button>
-          <button className={styles.headerActionBtn} onClick={() => fileInputRef.current?.click()} title="Importar configuración">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="17 8 12 3 7 8"></polyline>
-              <line x1="12" y1="3" x2="12" y2="15"></line>
-            </svg>
-          </button>
+          <span className={styles.playlistCountBadge}>{phases.length} listas</span>
+          
+          <div className={styles.dropdownWrapper} ref={dropdownRef}>
+            <button className={styles.headerActionBtn} onClick={() => setIsMenuOpen(!isMenuOpen)} title="Opciones">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="1"></circle>
+                <circle cx="12" cy="5" r="1"></circle>
+                <circle cx="12" cy="19" r="1"></circle>
+              </svg>
+            </button>
+            {isMenuOpen && (
+              <div className={styles.dropdownMenu}>
+                <button 
+                  className={styles.dropdownItem} 
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    if (fileInputRef.current) fileInputRef.current.click();
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                  </svg>
+                  Importar configuración
+                </button>
+                <button 
+                  className={styles.dropdownItem} 
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    handleExport();
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                  </svg>
+                  Exportar configuración
+                </button>
+                
+                <div className={styles.dropdownDivider}></div>
+                
+                <button className={styles.dropdownItem} onClick={handleRescan}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="23 4 23 10 17 10"></polyline>
+                    <polyline points="1 20 1 14 7 14"></polyline>
+                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                  </svg>
+                  Escanear directorio
+                </button>
+                <div className={styles.dropdownDivider}></div>
+                <button className={`${styles.dropdownItem} ${styles.danger}`} onClick={handleCloseProject}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M18 6 6 18"></path>
+                    <path d="m6 6 12 12"></path>
+                  </svg>
+                  Cerrar proyecto
+                </button>
+              </div>
+            )}
+          </div>
+
           <input 
             type="file" 
             ref={fileInputRef}
@@ -233,7 +312,6 @@ export function PlaylistSidebar() {
             accept=".json"
             onChange={handleImport}
           />
-          <span className={styles.playlistCountBadge}>{phases.length} listas</span>
         </div>
       </div>
 

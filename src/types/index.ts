@@ -60,6 +60,7 @@ export interface AudioActions {
   setTrackConfig: (phaseId: string, trackId: string, config: { startMinute?: number, maxDuration?: number }) => void;
   exportConfig: () => string | null;
   importConfig: (jsonString: string) => void;
+  clearPhases: () => void;
 }
 
 export type MomentMixStore = AudioState & AudioActions;

@@ -587,4 +587,18 @@ export const useStore = create<MomentMixStore>((set, get) => ({
       alert("Error al importar la configuración: Archivo inválido.");
     }
   },
+
+  clearPhases: () => {
+    // Reset the store and disconnect audio nodes
+    get().stopPlayback();
+    set({
+      masterPhases: [],
+      phases: [],
+      currentPhaseId: null,
+      currentTrackId: null,
+      playbackStatus: 'IDLE',
+      seekTarget: null
+    });
+    currentProjectName = null;
+  },
 }));
