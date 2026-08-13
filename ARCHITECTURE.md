@@ -127,3 +127,11 @@ La pantalla debe aprovechar todo el ancho disponible (Full-width) sin scroll gen
   - **Texto principal:** Blanco crudo (`#EDEDED`) para máxima legibilidad.
   - **Acento (Active State):** Un color vibrante y elegante (ej. un tono ámbar tenue o azul cian, dependiendo de la paleta elegida) aplicado de forma minimalista en indicadores y textos clave, sin saturar la pantalla.
   - **Peligro/Alerta:** Rojo suave o Naranja (exclusivo para botones críticos como Fade Out o advertencias).
+
+## 7. Políticas de Resiliencia en Código (Misión Crítica)
+Dado el contexto de la aplicación, el motor de audio y la UI operan bajo un conjunto estricto de prácticas de seguridad:
+
+- **Garbage Collection Manual (AudioNodes):** Para prevenir el desbordamiento de RAM en eventos largos, cada vez que finaliza un *track* (o un *crossfade*), los grafos de `GainNode` se desconectan explícitamente (`.disconnect()`) y las referencias de objeto de memoria se liberan (`URL.revokeObjectURL`).
+- **Autoplay Policy Bypass:** Para prevenir el silencio derivado del estado `suspended` del `AudioContext` (políticas antispam de Chrome/Safari), el contexto se despierta de manera síncrona en el *Call Stack* de la interacción inicial de usuario (`handleOpenDir`).
+- **Recuperación de Visibilidad:** El candado de `WakeLock` se pierde si el operador cambia de ventana. Un listener de `visibilitychange` regenera el bloqueo automáticamente al regresar a la pestaña, blindando el equipo contra suspensiones letales.
+- **Tolerancia a LAN (Contexto Inseguro):** El uso de APIs reservadas a HTTPS (como `crypto.randomUUID`) poseen fallbacks para `Math.random()`, permitiendo servir MomentMix por IP local (ej. `http://192.168.1.50:5173`) sin crashear.

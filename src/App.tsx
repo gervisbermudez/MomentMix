@@ -4,6 +4,7 @@ import { Timeline } from './components/player/Timeline';
 import { TrackList } from './components/player/TrackList';
 import { PlayerControls } from './components/player/PlayerControls';
 import { FileSystemService } from './services/FileSystemService';
+import { AudioEngine } from './services/AudioEngine';
 import { useStore } from './store/useStore';
 import { PlaylistSidebar } from './components/sidebar/PlaylistSidebar';
 import styles from './App.module.css';
@@ -16,7 +17,8 @@ function App() {
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       const state = useStore.getState();
-      if (state.playbackStatus === 'PLAYING') {
+      // Protect the tab if there are any phases loaded, regardless of playback status
+      if (state.phases.length > 0) {
         e.preventDefault();
         e.returnValue = '';
       }
@@ -35,8 +37,16 @@ function App() {
     };
     requestWakeLock();
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        requestWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (wakeLock) {
         wakeLock.release().catch(console.error);
       }
@@ -45,6 +55,12 @@ function App() {
 
   const handleOpenDir = async () => {
     try {
+      // Force unlock AudioContext on the first explicit user interaction
+      const engine = AudioEngine.getInstance();
+      if (engine.isSuspended()) {
+        await engine.resumeContext();
+      }
+
       const { phases: loadedPhases, projectName } = await FileSystemService.openProjectDirectory();
       loadPhases(loadedPhases, projectName);
     } catch (e) {

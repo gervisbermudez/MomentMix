@@ -101,6 +101,16 @@ export class AudioEngine {
     return this.currentAudioElement ? this.currentAudioElement.duration : 0;
   }
 
+  public isSuspended(): boolean {
+    return this.context.state === 'suspended';
+  }
+
+  public async resumeContext(): Promise<void> {
+    if (this.context.state === 'suspended') {
+      await this.context.resume();
+    }
+  }
+
   // ─── Safe seek: only executes after metadata is loaded ──────────────────────
   public seekTo(time: number): void {
     const el = this.currentAudioElement;
@@ -340,6 +350,8 @@ export class AudioEngine {
     // ── error ──────────────────────────────────────────────────────────────
     newAudio.addEventListener('error', (e) => {
       console.error(`[AudioEngine] "error" on track "${track.title}":`, e, newAudio.error);
+      // Skip to next to prevent perpetual silence if file is deleted/corrupted
+      useStore.getState().playNextTrack();
     });
 
     // ── FIX: Seek + play inside canplay, NOT synchronously ─────────────────
@@ -388,13 +400,16 @@ export class AudioEngine {
     if (this.currentAudioElement && this.currentGainNode) {
       this.previousAudioElement = this.currentAudioElement;
       this.previousGainNode = this.currentGainNode;
+      
       const prevUrl = this.currentObjectUrl;
+      const prevAudio = this.previousAudioElement;
+      const prevGain = this.previousGainNode; // Capture node explicitly to avoid leak
 
       const now = this.context.currentTime;
-      this.previousGainNode.gain.setValueAtTime(this.previousGainNode.gain.value, now);
-      this.previousGainNode.gain.linearRampToValueAtTime(0, now + crossfadeDuration);
+      prevGain.gain.cancelScheduledValues(now); // Prevent conflicts with ongoing ramps
+      prevGain.gain.setValueAtTime(prevGain.gain.value, now);
+      prevGain.gain.linearRampToValueAtTime(0, now + crossfadeDuration);
 
-      const prevAudio = this.previousAudioElement;
       setTimeout(() => {
         prevAudio.pause();
         prevAudio.removeAttribute('src');
@@ -402,6 +417,7 @@ export class AudioEngine {
         if (prevUrl) {
           URL.revokeObjectURL(prevUrl); // Free object URL memory of the PREVIOUS track
         }
+        prevGain.disconnect(); // Free AudioNode from the AudioContext
       }, crossfadeDuration * 1000);
     }
 

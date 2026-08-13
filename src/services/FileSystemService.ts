@@ -1,5 +1,11 @@
 import type { Phase, Track } from '../types';
 
+const generateId = () => {
+  return (typeof crypto !== 'undefined' && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : Math.random().toString(36).substring(2, 11);
+};
+
 export class FileSystemService {
   public static async openProjectDirectory(): Promise<{phases: Phase[], projectName: string}> {
     try {
@@ -41,7 +47,7 @@ export class FileSystemService {
                 });
 
                 tracks.push({
-                  id: crypto.randomUUID(),
+                  id: generateId(),
                   filename: file.name,
                   title: title,
                   fileRef: file,
@@ -60,7 +66,7 @@ export class FileSystemService {
           displayName = displayName.replace(/^\d+_?/, '').replace(/_/g, ' ').trim();
 
           phases.push({
-            id: crypto.randomUUID(),
+            id: generateId(),
             folderName: entry.name,
             displayName: displayName,
             tracks: tracks,
