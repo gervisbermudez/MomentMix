@@ -22,6 +22,7 @@ export interface Phase {
 }
 
 export interface AudioState {
+  masterPhases: Phase[];
   phases: Phase[];
   currentPhaseId: string | null;
   currentTrackId: string | null;
@@ -32,6 +33,7 @@ export interface AudioState {
 }
 
 export interface AudioActions {
+  initPhases: (phases: Phase[], projectName: string) => void;
   loadPhases: (phases: Phase[], projectName: string) => void;
   playPhase: (phaseId: string) => void;
   playPhaseAtTime: (phaseId: string, timeInPhaseSeconds: number) => void;
@@ -56,6 +58,8 @@ export interface AudioActions {
   removePhase: (phaseId: string) => void;
   selectPhase: (phaseId: string) => void;
   setTrackConfig: (phaseId: string, trackId: string, config: { startMinute?: number, maxDuration?: number }) => void;
+  exportConfig: () => string | null;
+  importConfig: (jsonString: string) => void;
 }
 
 export type MomentMixStore = AudioState & AudioActions;

@@ -11,7 +11,7 @@ import styles from './App.module.css';
 
 function App() {
   useAudioEngine();
-  const loadPhases = useStore(state => state.loadPhases);
+  const initPhases = useStore(state => state.initPhases);
   const phases = useStore(state => state.phases);
 
   useEffect(() => {
@@ -62,7 +62,7 @@ function App() {
       }
 
       const { phases: loadedPhases, projectName } = await FileSystemService.openProjectDirectory();
-      loadPhases(loadedPhases, projectName);
+      initPhases(loadedPhases, projectName);
     } catch (e) {
       console.error(e);
     }

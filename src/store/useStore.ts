@@ -23,6 +23,7 @@ const saveStateToStorage = (state: MomentMixStore) => {
 };
 
 export const useStore = create<MomentMixStore>((set, get) => ({
+  masterPhases: [],
   phases: [],
   currentPhaseId: null,
   currentTrackId: null,
@@ -31,11 +32,22 @@ export const useStore = create<MomentMixStore>((set, get) => ({
   crossfadeDuration: 3,
   seekTarget: null,
 
+  initPhases: (phases: Phase[], projectName: string) => {
+    set({ masterPhases: phases });
+    get().loadPhases(phases, projectName);
+  },
+
   loadPhases: (phases: Phase[], projectName: string) => {
     currentProjectName = projectName;
     const savedDataStr = localStorage.getItem(`momentmix_project_${projectName}`);
     
-    let finalPhases = phases;
+    // Deep clone to prevent mutating masterPhases when restoring config
+    const clonedPhases = phases.map(p => ({
+      ...p,
+      tracks: [...p.tracks]
+    }));
+
+    let finalPhases = clonedPhases;
     let initialVolume = 1.0;
     let initialCrossfade = 3;
 
@@ -47,7 +59,7 @@ export const useStore = create<MomentMixStore>((set, get) => ({
 
         const orderedPhases: Phase[] = [];
         for (const savedPhase of savedData.phases) {
-          const originalPhase = phases.find((p) => p.folderName === savedPhase.folderName);
+          const originalPhase = clonedPhases.find((p) => p.folderName === savedPhase.folderName);
           if (originalPhase) {
             const orderedTracks: Track[] = [];
             for (const savedTrack of savedPhase.tracks) {
@@ -73,7 +85,7 @@ export const useStore = create<MomentMixStore>((set, get) => ({
           }
         }
 
-        const newPhases = phases.filter((p) => !savedData.phases.some((sp: any) => sp.folderName === p.folderName));
+        const newPhases = clonedPhases.filter((p) => !savedData.phases.some((sp: any) => sp.folderName === p.folderName));
         finalPhases = [...orderedPhases, ...newPhases];
       } catch (e) {
         console.error('Error parsing saved metadata', e);
@@ -483,7 +495,17 @@ export const useStore = create<MomentMixStore>((set, get) => ({
       tracks: [...newPhases[phaseIndex].tracks, ...newTracks] 
     };
     
-    set({ phases: newPhases });
+    const { masterPhases } = get();
+    const newMasterPhases = [...masterPhases];
+    const masterPhaseIndex = newMasterPhases.findIndex(p => p.id === phaseId);
+    if (masterPhaseIndex !== -1) {
+      newMasterPhases[masterPhaseIndex] = {
+        ...newMasterPhases[masterPhaseIndex],
+        tracks: [...newMasterPhases[masterPhaseIndex].tracks, ...newTracks]
+      };
+    }
+    
+    set({ phases: newPhases, masterPhases: newMasterPhases });
     saveStateToStorage(get());
   },
 
@@ -544,5 +566,25 @@ export const useStore = create<MomentMixStore>((set, get) => ({
 
     set({ phases: newPhases });
     saveStateToStorage(get());
+  },
+
+  exportConfig: () => {
+    if (!currentProjectName) return null;
+    return localStorage.getItem(`momentmix_project_${currentProjectName}`);
+  },
+
+  importConfig: (jsonString: string) => {
+    if (!currentProjectName) return;
+    try {
+      const parsed = JSON.parse(jsonString);
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.phases)) {
+        throw new Error("Formato de configuración inválido");
+      }
+      localStorage.setItem(`momentmix_project_${currentProjectName}`, jsonString);
+      get().loadPhases(get().masterPhases, currentProjectName);
+    } catch (e) {
+      console.error("Failed to import config", e);
+      alert("Error al importar la configuración: Archivo inválido.");
+    }
   },
 }));

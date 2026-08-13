@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../store/useStore';
 import { SortableTrackItem } from './SortableTrackItem';
 import {
@@ -78,7 +78,11 @@ export function PlaylistSidebar() {
     setPhaseVolume,
     setPhaseMaxDuration,
     addTracks,
+    exportConfig,
+    importConfig,
   } = useStore();
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Conjunto de IDs de fases expandidas en el acordeón
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
@@ -165,6 +169,37 @@ export function PlaylistSidebar() {
     return { coveragePct, uncoveredSeconds };
   };
 
+  const handleExport = () => {
+    const configStr = exportConfig();
+    if (!configStr) {
+      alert("No hay configuración para exportar. Primero abre un directorio.");
+      return;
+    }
+    const blob = new Blob([configStr], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `momentmix_config_${new Date().getTime()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const content = event.target?.result;
+      if (typeof content === 'string') {
+        importConfig(content);
+      }
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+    reader.readAsText(file);
+  };
+
   return (
     <div className={styles.sidebarContainer}>
       <div className={styles.topHeader}>
@@ -176,7 +211,30 @@ export function PlaylistSidebar() {
           </svg>
           <h2>Playlists</h2>
         </div>
-        <span className={styles.playlistCountBadge}>{phases.length} listas</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <button className={styles.headerActionBtn} onClick={handleExport} title="Exportar configuración">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+          </button>
+          <button className={styles.headerActionBtn} onClick={() => fileInputRef.current?.click()} title="Importar configuración">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+          </button>
+          <input 
+            type="file" 
+            ref={fileInputRef}
+            style={{ display: 'none' }}
+            accept=".json"
+            onChange={handleImport}
+          />
+          <span className={styles.playlistCountBadge}>{phases.length} listas</span>
+        </div>
       </div>
 
       {phases.length === 0 ? (
